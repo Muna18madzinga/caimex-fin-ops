@@ -29,3 +29,10 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Build and test output
+dist-single/
+test-results/
+playwright-report/
+*.tsbuildinfo
+artifacts/devpost/.contact-sheet.html
