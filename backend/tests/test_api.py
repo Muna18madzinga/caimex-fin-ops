@@ -21,7 +21,8 @@ def client(monkeypatch):
         with session_factory() as session:
             yield session
 
-    monkeypatch.setenv("CAIMEX_DEMO_TOKEN", "test-only")
+    monkeypatch.setenv("AUTH_SIGNING_SECRET", "test-signing-secret-value-with-at-least-32-characters")
+    monkeypatch.setenv("CAIMEX_BOOTSTRAP_TOKEN", "test-one-time-bootstrap-token-with-more-than-32-characters")
     monkeypatch.setenv("CAIMEX_AUTO_INIT", "0")
     monkeypatch.setenv("CAIMEX_SEED_DEMO", "0")
     app.dependency_overrides[get_db] = override_db
@@ -41,7 +42,14 @@ def test_end_to_end_usage_and_investigation_persist(client):
         "totalInputTokens": 1_000_000, "cachedInputTokens": 250_000,
         "totalOutputTokens": 150_000, "reasoningTokens": 50_000,
     }
-    token = {"x-caimex-token": "test-only"}
+    setup = api.post("/api/v1/auth/bootstrap", json={
+        "bootstrap_token": "test-one-time-bootstrap-token-with-more-than-32-characters",
+        "organization": "Test Company",
+        "email": "admin@example.com",
+        "password": "a-long-test-password",
+    })
+    assert setup.status_code == 201, setup.text
+    token = {"Authorization": f"Bearer {setup.json()['access_token']}"}
     assert api.post("/api/v1/usage", json=telemetry).status_code == 401
     first = api.post("/api/v1/usage", json=telemetry, headers=token)
     assert first.status_code == 201, first.text
@@ -52,12 +60,12 @@ def test_end_to_end_usage_and_investigation_persist(client):
     conflict = api.post("/api/v1/usage", json={**telemetry, "requests": 2}, headers=token)
     assert conflict.status_code == 409
 
-    item = api.get("/api/v1/usage").json()["items"][0]
+    item = api.get("/api/v1/usage", headers=token).json()["items"][0]
     assert item["inputTokens"] == 750_000
     assert item["outputTokens"] == 100_000
     assert item["cost"] == 3.025
-    assert api.get("/api/v1/summary").json()["totals"]["cost"] == 3.025
-    scenario = api.get("/api/v1/forecast?horizon=1").json()
+    assert api.get("/api/v1/summary", headers=token).json()["totals"]["cost"] == 3.025
+    scenario = api.get("/api/v1/forecast?horizon=1", headers=token).json()
     assert scenario["forecasts"][0]["forecast"] == pytest.approx(3.025 * 31)
 
     launched = api.post("/api/v1/investigations", headers=token,
@@ -65,7 +73,7 @@ def test_end_to_end_usage_and_investigation_persist(client):
     assert launched.status_code == 201, launched.text
     investigation = launched.json()
     assert investigation["report"]["evidence"] == ["traffic-1"]
-    assert api.get("/api/v1/investigations").json()["items"][0] == investigation
+    assert api.get("/api/v1/investigations", headers=token).json()["items"][0] == investigation
     with sessions() as session:
         assert session.get(Investigation, investigation["id"]).report["total"] == 3.025
 

@@ -18,7 +18,7 @@ describe('API requests', () => {
 
     const [path, request] = fetch.mock.calls[0];
     expect(path).toBe('/api/v1/governance/proposals/example/approve');
-    expect(request.headers.get('x-caimex-token')).toBe('session');
+    expect(request.headers.get('Authorization')).toBe('Bearer session');
     expect(request.body).toBe('{"comment":"Reviewed"}');
   });
 
@@ -27,5 +27,24 @@ describe('API requests', () => {
       { detail: 'Approval required' }, { status: 409 },
     )));
     await expect(api('/governance/proposals/example/execute')).rejects.toThrow('Approval required');
+  });
+
+  it('stores a bearer token for the browser session and clears it after expiry', async () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal('window', {
+      sessionStorage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+        removeItem: (key: string) => values.delete(key),
+      },
+    });
+    setAccessToken('signed-session');
+    expect(values.get('caimex-access-token')).toBe('signed-session');
+    const fetch = vi.fn().mockResolvedValue(Response.json({ detail: 'Token expired' }, { status: 401 }));
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(api('/auth/me')).rejects.toThrow('Token expired');
+
+    expect(values.has('caimex-access-token')).toBe(false);
   });
 });
