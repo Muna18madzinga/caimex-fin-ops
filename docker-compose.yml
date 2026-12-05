@@ -1,3 +1,5 @@
+name: caimex
+
 services:
   db:
     image: postgres:16-alpine
@@ -11,6 +13,7 @@ services:
       test: ["CMD-SHELL", "pg_isready -U caimex"]
       interval: 5s
       retries: 10
+    restart: unless-stopped
 
   backend:
     build:
@@ -22,6 +25,7 @@ services:
       CAIMEX_BOOTSTRAP_TOKEN: ${CAIMEX_BOOTSTRAP_TOKEN:?Set CAIMEX_BOOTSTRAP_TOKEN in .env}
       CAIMEX_ORG_PROVISIONING_TOKEN: ${CAIMEX_ORG_PROVISIONING_TOKEN:?Set CAIMEX_ORG_PROVISIONING_TOKEN in .env}
       CAIMEX_SEED_DEMO: ${CAIMEX_SEED_DEMO:-1}
+    restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
@@ -35,20 +39,22 @@ services:
   node:
     build:
       context: .
-      dockerfile: node.Dockerfile
+      dockerfile: docker/node.Dockerfile
     environment:
       PORT: 8787
       CAIMEX_BIND_HOST: 0.0.0.0
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    restart: unless-stopped
 
   web:
     build:
       context: .
-      dockerfile: frontend.Dockerfile
+      dockerfile: docker/web.Dockerfile
     ports:
       - "127.0.0.1:5173:80"
+    restart: unless-stopped
     depends_on:
       backend:
         condition: service_healthy
