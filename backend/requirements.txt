@@ -1,5 +1,5 @@
 fastapi==0.115.12
-uvicorn==0.34.2
+uvicorn==0.55.0
 SQLAlchemy==2.0.41
 email-validator==2.2.0
 alembic==1.15.2
