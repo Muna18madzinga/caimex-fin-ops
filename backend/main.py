@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .analytics import forecast, period_rows, totals
+from .analytics import forecast, period_rows, roi, totals
 from .auth import require_write_access
 from .database import get_db
 from .ingestion import router as ingestion_router
@@ -100,9 +100,16 @@ def forecast_route(db: Db, horizon: int = Query(4, ge=1, le=12),
     return forecast(read_rows(db), horizon, adoption)
 
 
+@app.get(API + "/roi")
+def roi_route(db: Db, period: Literal["this-month", "last-3-months", "ytd", "last-12-months"] = "this-month") -> dict:
+    current, _ = period_rows(read_rows(db), period)
+    return roi(current, load_fixture())
+
+
 @app.get(API + "/catalog")
 def catalog() -> dict:
-    return {key: val for key, val in load_fixture().items() if key not in {"usage", "replays"}}
+    reference = {key: val for key, val in load_fixture().items() if key not in {"usage", "replays"}}
+    return {**reference, "rateUsage": "Illustrative demo pricing in USD"}
 
 
 class InvestigationRequest(BaseModel):
@@ -147,4 +154,5 @@ except ModuleNotFoundError as exc:
         raise
 else:
     app.include_router(governance_router)
+
 
