@@ -8,7 +8,9 @@ import { Panel, PanelHeader, Kpi, Delta, Segmented, Chip, Meter, LegendDot, Demo
 import { ChartTooltip } from '../components/charts';
 import { PROVIDER_COLOR, SERIES, axisProps, yAxisProps } from '../components/chartTheme';
 import { useStore } from '../state/store';
-import { filterUsage, getPeriod, groupBy, seriesBy, sumTotals, PERIOD_OPTIONS, monthsInRange, pctChange, costPerTask, CURRENT_MONTH } from '../core/analytics';
+import { STATIC_DEMO } from '../state/api';
+import { useServiceData } from '../state/useServiceData';
+import { filterUsage, getPeriod, groupBy, seriesBy, sumTotals, PERIOD_OPTIONS, monthsInRange, pctChange, costPerTask, CURRENT_MONTH, type Totals } from '../core/analytics';
 import { getUsage } from '../core/data/generator';
 import { getOrgBudget, getBudget } from '../core/data/budgets';
 import { DEPARTMENTS } from '../core/data/catalog';
@@ -28,6 +30,7 @@ const sevIcon: Record<Severity, React.ReactNode> = {
 export default function Overview() {
   const { period: periodId, setPeriod, opp, budgetOverrides } = useStore();
   const period = getPeriod(periodId);
+  const summary = useServiceData<{ totals: Totals; previous: Totals | null; activeWorkloads: number }>(`/summary?period=${periodId}`);
 
   const data = useMemo(() => {
     const rows = filterUsage(period);
@@ -51,7 +54,10 @@ export default function Overview() {
   const liveOpps = opps.filter((o) => (opp[o.id]?.status ?? 'proposed') !== 'rejected');
   const awaiting = opps.filter((o) => (opp[o.id]?.status ?? 'proposed') === 'proposed').length;
   const identified = liveOpps.reduce((s, o) => s + o.runRate.savings, 0);
-  const utilisation = data.budget ? data.t.cost / data.budget : 0;
+  const totals = summary?.data?.totals ?? data.t;
+  const previous = summary?.data ? summary.data.previous : data.prev;
+  const activeWorkloads = summary?.data?.activeWorkloads ?? new Set(data.rows.map((row) => row.workloadId)).size;
+  const utilisation = data.budget ? totals.cost / data.budget : 0;
 
   const currentMonthRows = filterUsage({ from: `${CURRENT_MONTH}-01`, to: `${CURRENT_MONTH}-30` });
   const warnings = DEPARTMENTS.map((d) => {
@@ -74,27 +80,29 @@ export default function Overview() {
           </>
         }
       />
+      {!STATIC_DEMO && summary?.error && <p role="alert" className="text-sm text-rose">Server summary unavailable. Showing calculations from the loaded usage records. {summary.error}</p>}
+      {!STATIC_DEMO && !summary && <p role="status" className="text-sm text-muted">Loading server summary…</p>}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         <Kpi
           label="Total AI expenditure"
           icon={<Wallet size={15} />}
           accent="electric"
-          value={usd(data.t.cost)}
-          foot={data.prev ? <span className="flex items-center gap-1.5"><Delta value={pctChange(data.t.cost, data.prev.cost)} /> vs {period.compare!.label}</span> : `${num(data.t.requests)} API requests`}
+          value={usd(totals.cost)}
+          foot={previous && period.compare ? <span className="flex items-center gap-1.5"><Delta value={pctChange(totals.cost, previous.cost)} /> vs {period.compare.label}</span> : `${num(totals.requests)} API requests`}
         />
         <Kpi
           label="AI tasks completed"
           icon={<ListChecks size={15} />}
           accent="cyan"
-          value={compact(data.t.tasks, 2)}
-          foot={data.prev ? <span className="flex items-center gap-1.5"><Delta value={pctChange(data.t.tasks, data.prev.tasks)} goodWhen="up" /> vs {period.compare!.label}</span> : 'Across 15 production agents'}
+          value={compact(totals.tasks, 2)}
+          foot={`Across ${activeWorkloads} active workloads`}
         />
         <Kpi
           label="Average cost per task"
           icon={<Coins size={15} />}
-          value={usd(costPerTask(data.t), 4)}
-          foot={data.prev ? <span className="flex items-center gap-1.5"><Delta value={pctChange(costPerTask(data.t), costPerTask(data.prev))} /> vs {period.compare!.label}</span> : 'Spend divided by completed tasks'}
+          value={usd(costPerTask(totals), 4)}
+          foot={previous && period.compare ? <span className="flex items-center gap-1.5"><Delta value={pctChange(costPerTask(totals), costPerTask(previous))} /> vs {period.compare.label}</span> : 'Spend divided by completed tasks'}
         />
         <Kpi
           label="Savings identified"
@@ -111,7 +119,7 @@ export default function Overview() {
           foot={
             <div className="space-y-1.5">
               <Meter value={utilisation} />
-              <div>{usd(data.t.cost)} of {usd(data.budget)}</div>
+              <div>{usd(totals.cost)} of {usd(data.budget)}</div>
             </div>
           }
         />

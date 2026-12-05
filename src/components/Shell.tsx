@@ -3,9 +3,10 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import {
   LayoutDashboard, ChartColumn, Bot, ScanSearch, Sparkles, TrendingUp, Scale, Bell, X, ShieldCheck,
-  CircleAlert, TriangleAlert, Info, CircleCheck, FileText, RotateCcw, Menu,
+  CircleAlert, TriangleAlert, Info, CircleCheck, FileText, RotateCcw, Menu, Settings2,
 } from 'lucide-react';
 import { useStore, CURRENT_USER } from '../state/store';
+import { STATIC_DEMO } from '../state/api';
 import { agentActivity, CAIMEX_AGENTS, type Severity } from '../core/agents';
 import { detectOpportunities } from '../core/optimisation';
 import { MODELS, PROVIDERS, RATE_CARD_RETRIEVED } from '../core/data/rateCard';
@@ -27,6 +28,10 @@ const NAV = [
   { group: 'Plan', items: [
     { to: '/forecast', label: 'Forecast & budgets', icon: TrendingUp },
     { to: '/roi', label: 'AI return on investment', icon: Scale },
+  ] },
+  { group: 'Workspace', items: [
+    { to: '/reports', label: 'Reports & audit', icon: FileText },
+    { to: '/settings', label: 'Settings & integrations', icon: Settings2 },
   ] },
 ];
 
@@ -221,6 +226,8 @@ export function Shell() {
   const [rateOpen, setRateOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const reset = useStore((s) => s.reset);
+  const serviceError = useStore((s) => s.serviceError);
+  const dismissError = useStore((s) => s.setServiceError);
   const location = useLocation();
 
   useEffect(() => {
@@ -274,9 +281,9 @@ export function Shell() {
           <button type="button" onClick={() => setRateOpen(true)} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-muted hover:text-fg">
             <FileText size={14} aria-hidden /> Rate card and sources
           </button>
-          <button type="button" onClick={reset} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-muted hover:text-fg">
+          {STATIC_DEMO && <button type="button" onClick={reset} className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-muted hover:text-fg">
             <RotateCcw size={14} aria-hidden /> Reset demo state
-          </button>
+          </button>}
           <div className="flex items-center gap-2 px-1 pt-1 text-dim">
             <ShieldCheck size={14} className="text-emerald/80" aria-hidden /> Approval required for changes
           </div>
@@ -312,6 +319,12 @@ export function Shell() {
           </div>
         </header>
         <main className="flex-1 px-4 pt-6 pb-10 sm:px-7">
+          {serviceError && (
+            <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-rose/30 bg-rose/10 px-4 py-2.5 text-sm text-rose">
+              <span>{serviceError}</span>
+              <button type="button" onClick={() => dismissError('')} aria-label="Dismiss service error"><X size={16} /></button>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

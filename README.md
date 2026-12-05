@@ -9,6 +9,8 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
+> The Nexus Enterprises figures and evaluations are reproducible synthetic demonstration data. Approval, budgets, investigations and audit records are persisted by the FastAPI service. Sandbox execution does not change live provider settings. See [local setup and verification](docs/INTEGRATION.md).
+
 CAIMEX monitors, predicts and optimises enterprise AI expenditure. It does more than chart a provider bill: five specialised agents explain *why* spend moved, test cheaper models against quality floors, forecast the budget impact, and route every consequential change through human approval before it is executed and verified.
 
 The demo runs on **Nexus Enterprises**, a fictional company with 15 production AI agents across 7 departments, 3 providers and 10 models, from December 2025 to November 2026.
@@ -20,6 +22,7 @@ The demo runs on **Nexus Enterprises**, a fictional company with 15 production A
 - [The problem](#the-problem)
 - [Repository structure](#repository-structure)
 - [Web app](#web-app)
+- [Connected enterprise stack](#connected-enterprise-stack)
 - [Backend API](#backend-api)
 - [Quality checks and CI](#quality-checks-and-ci)
 - [Data honesty](#data-honesty)
@@ -41,16 +44,20 @@ Most monitoring tools report how much has been spent. They don't explain why cos
 
 ## Repository structure
 
-The repository contains two components that can run independently:
+The repository contains these components:
 
 | Component | Stack | Purpose |
 | --- | --- | --- |
 | **Web app** (`src/`, `server/`) | React 19, Vite, Tailwind 4, Recharts, Node API | Interactive FinOps dashboard, investigation timeline, optional LLM agent chat |
-| **Backend API** (`app/`) | Python, FastAPI, SQLAlchemy | Persistent usage ledger, cost engine, analytics and governed optimisation workflow |
+| **Connected service** (`backend/`) | Python, FastAPI, SQLAlchemy, Alembic | System of record for the web app: authenticated, organisation-scoped ledger, investigations, approvals, budgets and audit. See [`docs/INTEGRATION.md`](docs/INTEGRATION.md) |
+| **Standalone API** (`app/`) | Python, FastAPI, SQLAlchemy | Lightweight API-first cost engine and governed optimisation workflow, usable without the web app |
 
 ```text
 .
-├── app/                    # Python FastAPI backend
+├── backend/                # Connected FastAPI service (auth, migrations, ledger, governance)
+│   ├── alembic/            #   database migrations
+│   └── tests/              #   service, auth and governance tests
+├── app/                    # Standalone FastAPI API
 │   ├── agents/             #   cost investigation, optimisation and orchestration
 │   ├── core/               #   API security primitives
 │   ├── services/           #   deterministic pricing and analytics
@@ -137,13 +144,26 @@ npm install
 npm run dev            # Node API on :8787 and app on :5173
 ```
 
+The app reads persisted data from the `backend/` service, so start it first (see [Connected enterprise stack](#connected-enterprise-stack)).
+
 Optional: copy `.env.example` to `.env` and set one of `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `GEMINI_API_KEY` to enable the free-form agent chat. The Node API reads `.env` on start.
 
 Production build: `npm run build && npm run preview` (with `npm run start:api` in another terminal).
 
+## Connected enterprise stack
+
+The full product runs the React web app against the `backend/` FastAPI service, which persists usage, investigations, approvals, budgets and audit events, and enforces organisation-scoped sign-in with five roles. The Node server handles optional LLM provider chat over the authenticated ledger.
+
+```bash
+cp .env.example .env    # set CAIMEX_DB_PASSWORD, AUTH_SIGNING_SECRET, CAIMEX_BOOTSTRAP_TOKEN, CAIMEX_ORG_PROVISIONING_TOKEN
+docker compose up --build
+```
+
+The web UI is served at `http://127.0.0.1:5173`. On first run choose **Set up a new organisation** and create the initial administrator with the one-time bootstrap token. For local development without Docker, migrations, seeding and verification, see [`docs/INTEGRATION.md`](docs/INTEGRATION.md).
+
 ## Backend API
 
-An API-first Python service for enterprise AI cost governance. It ingests token usage, calculates costs from a configurable model rate card, stores a queryable usage ledger, produces executive spend analytics, identifies cost drivers, and manages model-optimisation proposals through a human approval workflow.
+The `app/` package is a standalone, API-first Python service for enterprise AI cost governance. It ingests token usage, calculates costs from a configurable model rate card, stores a queryable usage ledger, produces executive spend analytics, identifies cost drivers, and manages model-optimisation proposals through a human approval workflow.
 
 > **Demo boundary:** the seeded rate card and usage are synthetic. Optimisation execution changes only the proposal's sandbox status. It does not change production model routing, provider accounts, or billing.
 
@@ -230,10 +250,11 @@ The seed script creates illustrative model rates and usage records. It does not 
 ### Docker
 
 ```bash
-docker compose up --build
+docker build -t caimex-api .
+docker run --rm -p 8000:8000 -v caimex_api_data:/data -e DATABASE_URL=sqlite:////data/caimex.db caimex-api
 ```
 
-The API listens on port `8000`. Docker Compose persists the SQLite database in a named volume. For a shared or production environment, configure PostgreSQL, TLS termination, managed secrets, backups, and an identity-aware authorisation layer.
+The API listens on port `8000` and keeps its SQLite database in the `caimex_api_data` volume. (`docker compose` runs the connected enterprise stack instead.) For a shared or production environment, configure PostgreSQL, TLS termination, managed secrets, backups, and an identity-aware authorisation layer.
 
 ### Endpoints
 
@@ -296,9 +317,18 @@ Never commit `.env`, API keys, production credentials, or real customer usage da
 
 ## Quality checks and CI
 
-GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs both suites on every push to `main` and every pull request.
+GitHub Actions runs every suite on each push to `main` and every pull request: [`ci.yml`](.github/workflows/ci.yml) covers the web app and both Python services, and [`connected.yml`](.github/workflows/connected.yml) runs the end-to-end browser tests against the live backend.
 
-**Backend**
+**Connected service**
+
+```bash
+pip install -r backend/requirements-dev.txt
+python -m backend.migrate && python -m backend.seed
+python -m pytest backend/tests
+ruff check backend
+```
+
+**Standalone API**
 
 ```bash
 ruff check app tests scripts         # lint
@@ -313,7 +343,8 @@ npm run typecheck      # tsc, strict
 npm run lint           # ESLint incl. react-hooks rules
 npm test               # 24 unit and API tests (reconciliation, engines, provider adapters with mocked HTTP)
 npm run build          # production bundle
-npm run e2e            # 10 Playwright tests: navigation, filters, drawers, investigation and approval flow, rejection, budgets, notifications, mobile
+npm run e2e            # connected browser tests against the backend service (sign-in, investigation, approval, mobile)
+npm run e2e:legacy     # 10 Playwright tests on the single-file build: navigation, filters, drawers, approval flow, budgets, mobile
 npm run screenshots    # captures the 7 screenshots + contact sheet from the running build
 ```
 
@@ -341,11 +372,11 @@ Screenshots live in `artifacts/devpost/screenshots/` (1440 × 960, captured from
 - **Free-form agent chat** needs a provider API key on the server. The adapters are tested against mocked responses; they have not been exercised against live endpoints in this build.
 - **Evaluation scores** are demo values. Production would run the eval suites through the provider APIs before proposing a change.
 - **Historical prices** are not modelled: the current rate card prices the whole year.
-- **Web app persistence** of approvals and budgets is per browser (local storage). The backend API provides the shared, persistent ledger and approval workflow; the two are not yet wired together.
-- **Authentication**: the backend's shared API key is a deployment gate, not a replacement for user identity, role-based access control, tenant isolation, or per-user approval authority.
-- **Rate-card maintenance** in the backend is a database task; production deployments should add versioned rate-card administration with effective dates.
+- **Authentication** (`backend/`) uses password login, signed bearer sessions, organisation scoping, separate approval and execution roles, persistent login throttling, and atomic first-admin setup. The standalone `app/` API uses an optional shared API key only, which is a deployment gate rather than user identity or role-based access control.
+- **Infrastructure verification** covers SQLite in automated tests. Docker and PostgreSQL are configured but have not been verified at runtime in CI.
+- **Rate-card maintenance** is a database task; production deployments should add versioned rate-card administration with effective dates.
 - **Forecasts** are transparent run-rate projections (the web app's range widens from ±7.5% to ±15%), not statistical intervals.
-- **Database migrations** (e.g. Alembic), backup/restore, monitoring and rollback controls are needed before production use.
+- **Operations**: backup/restore, monitoring and rollback controls are needed before production use.
 - The web app's JavaScript bundle is about 260 kB gzipped; route-level code splitting would reduce first load.
 
 ## Vision

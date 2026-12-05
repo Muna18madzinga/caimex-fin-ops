@@ -1,0 +1,8 @@
+[
+  {"id":"DB-01","assigned":"Backend/data specialist","priority":"critical","dependencies":[],"files":"backend models, migrations, seed","acceptance":"repeatable seed and migrations; SQLite verified; PostgreSQL runtime unavailable","status":"UNDER_REVIEW"},
+  {"id":"API-01","assigned":"FastAPI specialist","priority":"critical","dependencies":["DB-01"],"files":"backend API and auth","acceptance":"versioned endpoints, tenant isolation, role checks, atomic setup and tests","status":"APPROVED"},
+  {"id":"GOV-01","assigned":"Governance specialist","priority":"critical","dependencies":["DB-01","API-01"],"files":"backend/governance.py","acceptance":"authenticated persistent transitions, approval and separate executor, audit","status":"APPROVED"},
+  {"id":"UI-01","assigned":"React specialist","priority":"critical","dependencies":["API-01","GOV-01"],"files":"src","acceptance":"backend hydration, admin user roles, investigation, governance and responsive journeys","status":"APPROVED"},
+  {"id":"OPS-01","assigned":"Release specialist","priority":"high","dependencies":["API-01","UI-01"],"files":"CI, Docker, docs","acceptance":"hosted CI and repeatable docs pass; Docker/PostgreSQL runtime still unverified","status":"UNDER_REVIEW"},
+  {"id":"JUDGE-01","assigned":"Independent Chief Judge","priority":"critical","dependencies":["API-01","GOV-01","UI-01","OPS-01"],"files":"review only","acceptance":"controlled-demo acceptance passed at 8/10; production enterprise release not approved","status":"APPROVED"}
+]
