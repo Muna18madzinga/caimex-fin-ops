@@ -4,21 +4,18 @@ import { PageHeader } from '../components/Shell';
 import { Button, Panel, PanelHeader } from '../components/ui';
 import { api, errorMessage, STATIC_DEMO } from '../state/api';
 import { useStore } from '../state/store';
-
-interface SavedInvestigation {
-  id: number | string;
-  month: string;
-}
+import type { InvestigationRun } from '../state/investigation';
+import { usd } from '../core/format';
 
 export default function Reports() {
   const events = useStore((state) => state.events);
-  const [runs, setRuns] = useState<SavedInvestigation[] | null>(STATIC_DEMO ? [] : null);
+  const [runs, setRuns] = useState<InvestigationRun[] | null>(STATIC_DEMO ? [] : null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (STATIC_DEMO) return;
     const controller = new AbortController();
-    api<{ items: SavedInvestigation[] }>('/investigations', { signal: controller.signal })
+    api<{ items: InvestigationRun[] }>('/investigations', { signal: controller.signal })
       .then((result) => setRuns(result.items))
       .catch((failure: unknown) => {
         if (!controller.signal.aborted) setError(errorMessage(failure));
@@ -61,7 +58,16 @@ export default function Reports() {
           {error ? <p role="alert" className="text-rose">{error}</p>
             : runs === null ? <p role="status">Loading investigations…</p>
             : !runs.length ? <p>{STATIC_DEMO ? 'Investigation history is available in connected mode.' : 'No investigations yet.'}</p>
-            : <ul>{runs.map((run) => <li key={run.id} className="border-t border-line py-2">Run {run.id} · {run.month}</li>)}</ul>}
+            : <ul>{runs.map((run) => <li key={run.id} className="border-t border-line py-2">
+              <details>
+                <summary className="cursor-pointer text-fg">{run.month} · {usd(run.report.total)} · {new Date(run.createdAt).toLocaleString()}</summary>
+                <div className="mt-2 space-y-1">
+                  <p>Run {run.id}</p>
+                  <p>{run.report.contributions.length} cost drivers · {run.report.anomalies.length} anomalous days · {run.report.evidence.length} evidence records</p>
+                  {run.report.anomalies.map((day) => <p key={day.date}>{day.date} · {usd(day.cost)} spend · {usd(day.upper)} threshold</p>)}
+                </div>
+              </details>
+            </li>)}</ul>}
         </div>
       </Panel>
     </div>

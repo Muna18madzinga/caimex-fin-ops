@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import clsx from 'clsx';
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, ReferenceLine } from 'recharts';
 import {
@@ -9,12 +10,14 @@ import { Panel, PanelHeader, Button, Chip, Select, Stat, DemoTag, LegendDot } fr
 import { ChartTooltip } from '../components/charts';
 import { SERIES, axisProps, yAxisProps, PROVIDER_COLOR } from '../components/chartTheme';
 import { useStore, CURRENT_USER, DEFAULT_PROMPT } from '../state/store';
+import { api, errorMessage, requestJson, STATIC_DEMO } from '../state/api';
 import { investigateMonth } from '../core/investigation';
 import { getModel } from '../core/data/rateCard';
 import { getDepartment, getWorkload, EVAL_SUITES, TRIAGE_ESCALATION } from '../core/data/catalog';
 import { usd, pct, ms, signedPct, num } from '../core/format';
 import { dayLabel, fullDayLabel, monthLabel } from '../core/time';
 import type { AiStatus, AskResponse } from '../core/ai/types';
+import { ANALYSIS_STAGES, type InvestigationRun } from '../state/investigation';
 
 type StepKind = 'computed' | 'estimate' | 'proposed' | 'approval' | 'executed' | 'simulated';
 
@@ -31,7 +34,102 @@ const STEP_AGENT = ['Cost Insight Agent', 'Cost Insight Agent', 'Cost Insight Ag
 const STEP_ICON = [ScanSearch, ScanSearch, ScanSearch, Sparkles, TrendingUp, Sparkles, ShieldCheck, Lock, FlaskConical];
 
 export default function Investigation() {
-  const { investigation: inv, setInvestigation, opp, approve, reject, execute, verify } = useStore();
+  return STATIC_DEMO ? <DemoInvestigation /> : <ConnectedInvestigation />;
+}
+
+function ConnectedInvestigation() {
+  const [prompt, setPrompt] = useState(DEFAULT_PROMPT);
+  const [month, setMonth] = useState('2026-11');
+  const [result, setResult] = useState<InvestigationRun>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function run() {
+    if (busy || !prompt.trim()) return;
+    setBusy(true);
+    setError('');
+    setResult(undefined);
+    try {
+      setResult(await api<InvestigationRun>('/investigations', { method: 'POST', body: { month, prompt } }));
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const report = result?.report;
+  return (
+    <div className="space-y-5">
+      <PageHeader title="Autonomous cost investigation" description="Compare monthly expenditure, inspect anomalies and review the supporting evidence." />
+      <Panel className="p-5">
+        <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void run(); }}>
+          <label className="block text-sm text-muted">
+            Investigation prompt
+            <textarea required maxLength={2000} rows={2} value={prompt} onChange={(event) => setPrompt(event.target.value)}
+              className="mt-1 w-full rounded-lg border border-line bg-ink-900 px-3 py-2 text-fg" />
+          </label>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-sm text-muted">
+              Month to investigate
+              <input type="month" required value={month} onChange={(event) => setMonth(event.target.value)}
+                className="ml-2 rounded-lg border border-line bg-ink-900 px-2 py-1.5 text-fg" />
+            </label>
+            <Button variant="primary" type="submit" disabled={busy || !prompt.trim() || !month}>
+              {busy ? <LoaderCircle size={14} className="animate-spin" aria-hidden /> : <Play size={14} aria-hidden />}
+              {busy ? 'Investigating…' : 'Run investigation'}
+            </Button>
+          </div>
+        </form>
+        {busy && <p role="status" className="mt-3 text-sm text-muted">The service is analysing and saving this run.</p>}
+        {error && <p role="alert" className="mt-3 text-sm text-rose">{error}</p>}
+      </Panel>
+      {result && report && (
+        <div className="grid gap-4 xl:grid-cols-12">
+          <Panel className="xl:col-span-4">
+            <PanelHeader title="Completed stages" subtitle={report.method} />
+            <ol className="space-y-3 px-5 pb-5 text-sm">
+              {report.stages.map((stage) => <li key={stage} className="flex items-center gap-2"><Check size={15} className="text-emerald" aria-hidden />{ANALYSIS_STAGES[stage] ?? stage.replaceAll('_', ' ')}</li>)}
+            </ol>
+          </Panel>
+          <Panel className="xl:col-span-8">
+            <PanelHeader title={`Investigation for ${monthLabel(result.month, true)}`} subtitle={`Run ${result.id} · ${num(report.evidence.length)} usage records analysed`} />
+            <div className="space-y-4 px-5 pb-5 text-sm">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <Stat label="Period spend" value={usd(report.total)} />
+                <Stat label="Previous spend" value={usd(report.prevTotal)} />
+                <Stat label="Change" value={report.changePct === null ? usd(report.change) : signedPct(report.changePct)} />
+                <Stat label="Anomalous days" value={num(report.anomalies.length)} />
+              </div>
+              <h3 className="font-semibold">Largest cost increases</h3>
+              {report.contributions.filter((driver) => driver.delta > 0).length ? (
+                <ul>{report.contributions.filter((driver) => driver.delta > 0).slice(0, 5).map((driver) => (
+                  <li className="flex justify-between gap-2 border-t border-line py-2" key={driver.workloadId}>
+                    <span>{driver.workloadId}</span><span>{usd(driver.delta)}</span>
+                  </li>
+                ))}</ul>
+              ) : <p className="text-muted">No workload expenditure increased.</p>}
+              {report.anomalies.length > 0 && <details>
+                <summary className="cursor-pointer font-semibold">Anomaly dates and spending thresholds</summary>
+                <ul>{report.anomalies.map((day) => <li key={day.date} className="border-b border-line py-2">{day.date} · {usd(day.cost)} spend · {usd(day.upper)} threshold</li>)}</ul>
+              </details>}
+              <details><summary className="cursor-pointer font-semibold">Evidence record IDs</summary>
+                <ul className="mt-2 max-h-40 overflow-y-auto text-muted">{report.evidence.map((id) => <li key={id}>{id}</li>)}</ul>
+              </details>
+              {report.proposalIds.length > 0 && <ul className="space-y-2">
+                {report.proposalIds.map((id) => <li key={id}><Link className="text-[#8eaaff] underline" to={`/optimisation?id=${encodeURIComponent(id)}`}>Review proposal {id}</Link></li>)}
+              </ul>}
+            </div>
+          </Panel>
+        </div>
+      )}
+      <AskAgent />
+    </div>
+  );
+}
+
+function DemoInvestigation() {
+  const { investigation: inv, setInvestigation, opp, approve, reject, execute, verify, setServiceError, busy } = useStore();
   const report = useMemo(() => investigateMonth(inv.month), [inv.month]);
   const oppIds = useMemo(() => report.opportunities.map((o) => o.id), [report]);
   const [selected, setSelected] = useState(0);
@@ -42,7 +140,7 @@ export default function Investigation() {
 
   // Staged reveal while the agents work through steps 1–6.
   useEffect(() => {
-    if (inv.phase !== 'running') return;
+    if (inv.phase !== 'running' || (!STATIC_DEMO && !inv.runId)) return;
     const t = window.setTimeout(() => {
       if (inv.revealed < 6) {
         setInvestigation({ revealed: inv.revealed + 1 });
@@ -66,40 +164,59 @@ export default function Investigation() {
       }
     }, 520);
     return () => window.clearTimeout(t);
-  }, [inv.phase, inv.revealed, setInvestigation, oppIds, opp]);
+  }, [inv.phase, inv.revealed, inv.runId, setInvestigation, oppIds, opp]);
 
   // Verification runs automatically after a sandbox execution.
   useEffect(() => {
-    if (inv.phase !== 'executed') return;
-    const t = window.setTimeout(() => {
-      for (const id of oppIds) if (opp[id]?.status === 'executed') verify(id);
+    if (inv.phase !== 'executed' || !STATIC_DEMO) return;
+    const t = window.setTimeout(async () => {
+      for (const id of oppIds) if (opp[id]?.status === 'executed' && !await verify(id)) return;
       setInvestigation({ phase: 'verified', revealed: 9 });
       setSelected(8);
     }, 700);
     return () => window.clearTimeout(t);
   }, [inv.phase, oppIds, opp, verify, setInvestigation]);
 
-  const run = () => {
-    setInvestigation({ phase: 'running', revealed: 0, runAt: new Date().toISOString() });
+  const run = async () => {
+    setServiceError('');
+    setInvestigation({ phase: 'running', revealed: 0, runAt: new Date().toISOString(), runId: undefined });
     setSelected(0);
+    if (STATIC_DEMO) return;
+    try {
+      const result = await api<{ id: number | string; createdAt: string }>('/investigations', {
+        method: 'POST', body: { month: inv.month, prompt: inv.prompt },
+      });
+      setInvestigation({ runId: String(result.id), runAt: result.createdAt });
+    } catch (error) {
+      setInvestigation({ phase: 'idle', revealed: 0 });
+      setServiceError(errorMessage(error));
+    }
   };
-  const restart = () => setInvestigation({ phase: 'idle', revealed: 0 });
+  const restart = () => setInvestigation({ phase: 'idle', revealed: 0, runId: undefined });
 
   const approvedIds = oppIds.filter((id) => ['approved', 'executed', 'verified'].includes(opp[id]?.status ?? ''));
   const decisionMade = approvedIds.length > 0 || oppIds.every((id) => opp[id]?.status === 'rejected');
 
-  const onApprove = () => {
-    for (const id of chosen) if (opp[id]?.status === 'proposed') approve(id, comment || undefined);
-    for (const id of oppIds) if (!chosen.includes(id) && opp[id]?.status === 'proposed') reject(id, comment || 'Not selected in investigation');
+  const onApprove = async () => {
+    if (busy) return;
+    for (const id of chosen) if ((opp[id]?.status ?? 'proposed') === 'proposed' && !await approve(id, comment || undefined)) return;
+    for (const id of oppIds) {
+      if (!chosen.includes(id) && (opp[id]?.status ?? 'proposed') === 'proposed' &&
+        !await reject(id, comment || 'Not selected in investigation')) return;
+    }
     setInvestigation({ phase: 'approved', revealed: 8 });
     setSelected(7);
   };
-  const onReject = () => {
-    for (const id of oppIds) if (opp[id]?.status === 'proposed') reject(id, comment || 'Rejected during investigation');
+  const onReject = async () => {
+    if (busy) return;
+    for (const id of oppIds) {
+      if ((opp[id]?.status ?? 'proposed') === 'proposed' && !await reject(id, comment || 'Rejected during investigation')) return;
+    }
     setInvestigation({ phase: 'rejected', revealed: 7 });
   };
-  const onExecute = () => {
-    for (const id of oppIds) if (opp[id]?.status === 'approved') execute(id);
+  const onExecute = async () => {
+    if (busy) return;
+    for (const id of oppIds) if (opp[id]?.status === 'approved' && !await execute(id)) return;
     setInvestigation({ phase: 'executed', revealed: 9 });
     setSelected(8);
   };
@@ -119,7 +236,7 @@ export default function Investigation() {
     },
     {
       title: 'Change attributed to agents',
-      summary: `${top.agentName} explains ${pct(top.shareOfDelta, 0)} of the ${usd(report.change)} increase${report.contributions[1] ? `; ${report.contributions[1].agentName} ${pct(report.contributions[1].shareOfDelta, 0)}` : ''}.`,
+      summary: top ? `${top.agentName} accounts for ${pct(top.shareOfDelta, 0)} of the ${usd(Math.abs(report.change))} change${report.contributions[1] ? `; ${report.contributions[1].agentName} ${pct(report.contributions[1].shareOfDelta, 0)}` : ''}.` : 'No workload contributions are available.',
       kind: 'computed',
     },
     {
@@ -206,7 +323,7 @@ export default function Investigation() {
             <Select
               label="Month to investigate"
               value={inv.month}
-              onChange={(m) => setInvestigation({ month: m, phase: 'idle', revealed: 0 })}
+                onChange={(m) => setInvestigation({ month: m, phase: 'idle', revealed: 0, runId: undefined })}
               options={['2026-11', '2026-10', '2026-09'].map((m) => ({ id: m, label: monthLabel(m, true) }))}
             />
             {inv.phase === 'idle' ? (
@@ -216,6 +333,7 @@ export default function Investigation() {
             )}
           </div>
         </div>
+        {inv.runId && <p role="status" className="mt-2 text-sm text-muted">Investigation {inv.runId} saved.</p>}
         {inv.prompt !== DEFAULT_PROMPT && inv.phase === 'idle' && (
           <p className="mt-2 pl-11 text-[12px] text-dim">The agents investigate the selected month in the usage data whatever the wording. Ask free-form questions in the agent chat below.</p>
         )}
@@ -721,9 +839,8 @@ function AskAgent() {
   useEffect(() => {
     if (staticDemo) return;
     let live = true;
-    fetch('/api/ai/status')
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((s: AiStatus) => live && setStatus(s))
+    requestJson<AiStatus>('/api/ai/status')
+      .then((s) => live && setStatus(s))
       .catch(() => live && setStatus('offline'));
     return () => {
       live = false;
@@ -735,9 +852,7 @@ function AskAgent() {
     setError(null);
     setAnswer(null);
     try {
-      const r = await fetch('/api/ai/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: q }) });
-      const body = await r.json();
-      if (!r.ok) throw new Error(body.message ?? 'The agent request failed.');
+      const body = await requestJson<AskResponse>('/api/ai/ask', { method: 'POST', body: { question: q } });
       setAnswer(body);
     } catch (e) {
       setError((e as Error).message);
@@ -751,7 +866,7 @@ function AskAgent() {
     <Panel>
       <PanelHeader
         title="Ask the Cost Insight Agent"
-        subtitle="A language model answers free-form questions by calling the same analytics tools as this page"
+        subtitle="Optional model-assisted analysis of the synthetic fixture only. Use the investigation above for database-backed findings."
         right={
           status === null ? null : configured ? (
             <Chip tone="emerald" icon={<Bot size={12} />}>{(status as AiStatus).active!.provider}: {(status as AiStatus).active!.model}</Chip>
