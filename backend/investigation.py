@@ -57,4 +57,3 @@ def investigate(rows: list[Usage], month: str, prompt: str) -> Investigation:
     }
     return Investigation(id=str(uuid4()), month=month, prompt=prompt,
                          created_at=datetime.now(timezone.utc).isoformat(), report=report)
-

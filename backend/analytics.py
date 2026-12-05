@@ -111,4 +111,3 @@ def roi(rows: list[Usage], metadata: dict) -> dict:
                         "valueRealisation": metadata["valueRealisation"]},
         "benefits": "estimated",
     }
-

@@ -49,4 +49,3 @@ class Investigation(Base):
     prompt: Mapped[str] = mapped_column(String(2000))
     created_at: Mapped[str] = mapped_column(String(40), index=True)
     report: Mapped[dict] = mapped_column(JSON)
-

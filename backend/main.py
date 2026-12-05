@@ -160,6 +160,3 @@ except ModuleNotFoundError as exc:
         raise
 else:
     app.include_router(governance_router)
-
-
-

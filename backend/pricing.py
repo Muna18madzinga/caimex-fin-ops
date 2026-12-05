@@ -70,4 +70,3 @@ def replay(db: Session, proposal: dict) -> dict | None:
         "actualCost": float(actual), "replayedCost": float(projected),
         "savings": float(savings), "savingsPct": float(savings / actual) if actual else 0,
     }
-
