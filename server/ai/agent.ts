@@ -1,24 +1,26 @@
 import type { AskResponse, ChatMessage, LLMProvider } from '../../src/core/ai/types';
 import { priceTokens, MODELS } from '../../src/core/data/rateCard';
 import { TOOL_SPECS, runTool, summarise } from './tools';
+import type { UsageRecord } from '../../src/core/data/generator';
 
 const SYSTEM = `You are the Cost Insight Agent inside CAIMEX AI FinOps, working for Nexus Enterprises.
 Answer questions about AI spend using only figures returned by your tools. Call tools before stating any number.
-The usage data is a seeded demonstration dataset; prices come from providers' published list prices.
+The tools receive the authenticated organisation's stored usage records. Do not make claims about other organisations.
 Distinguish measured figures (spend, tokens, tasks) from estimates (hours saved, business value, forecasts).
 Never claim a configuration change was made: you can only recommend. Keep answers under 180 words.`;
 
 export const MAX_STEPS = 6;
 
 /** Tool-use loop: the model calls CAIMEX analytics tools until it can answer. */
-export async function askAgent(provider: LLMProvider, question: string): Promise<AskResponse> {
+export async function askAgent(provider: LLMProvider, question: string, records: UsageRecord[] = [], synthetic = false): Promise<AskResponse> {
   const messages: ChatMessage[] = [{ role: 'user', content: question }];
   const steps: AskResponse['steps'] = [];
   let inputTokens = 0;
   let outputTokens = 0;
 
   for (let i = 0; i < MAX_STEPS; i++) {
-    const res = await provider.chat({ system: SYSTEM, messages, tools: TOOL_SPECS });
+    const sourceStatus = synthetic ? 'This organisation’s records are marked synthetic demonstration data.' : 'These are organisation records from the persistent ledger.';
+    const res = await provider.chat({ system: `${SYSTEM}\n${sourceStatus}`, messages, tools: TOOL_SPECS });
     inputTokens += res.usage.inputTokens;
     outputTokens += res.usage.outputTokens;
     if (!res.toolCalls.length) {
@@ -28,7 +30,7 @@ export async function askAgent(provider: LLMProvider, question: string): Promise
     for (const call of res.toolCalls) {
       let content: string;
       try {
-        const result = runTool(call.name, call.args);
+        const result = runTool(call.name, call.args, records);
         content = JSON.stringify(result);
         steps.push({ tool: call.name, args: call.args, summary: summarise(call.name, result) });
       } catch (e) {
