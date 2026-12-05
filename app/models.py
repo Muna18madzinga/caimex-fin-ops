@@ -1,10 +1,14 @@
-from datetime import datetime, timezone
-from sqlalchemy import String, Float, Integer, DateTime, Boolean, Text, JSON
+from datetime import UTC, datetime
+
+from sqlalchemy import JSON, Boolean, DateTime, Float, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
+
 from app.database import Base
 
+
 def utcnow():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
+
 
 class UsageRecord(Base):
     __tablename__ = "usage_records"
@@ -27,6 +31,7 @@ class UsageRecord(Base):
     cost_usd: Mapped[float] = mapped_column(Float, default=0)
     metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
 
+
 class ModelRate(Base):
     __tablename__ = "model_rates"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -39,6 +44,7 @@ class ModelRate(Base):
     quality_score: Mapped[float] = mapped_column(Float, default=0)
     p50_latency_ms: Mapped[float] = mapped_column(Float, default=0)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+
 
 class OptimisationProposal(Base):
     __tablename__ = "optimisation_proposals"
@@ -56,6 +62,7 @@ class OptimisationProposal(Base):
     status: Mapped[str] = mapped_column(String(30), default="awaiting_approval", index=True)
     approved_by: Mapped[str | None] = mapped_column(String(120), nullable=True)
     executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
 
 class AuditEvent(Base):
     __tablename__ = "audit_events"

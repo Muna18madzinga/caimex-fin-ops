@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -8,16 +8,19 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.agents.orchestrator import run_cost_investigation
 from app.config import settings
+from app.core.security import require_api_key
 from app.database import Base, engine, get_db
 from app.models import AuditEvent, ModelRate, OptimisationProposal, UsageRecord
 from app.schemas import ApprovalIn, ProposalOut, UsageIn, UsageOut
 from app.services.analytics import (
-    forecast_monthly, spend_by_agent, spend_by_model, summary,
+    forecast_monthly,
+    spend_by_agent,
+    spend_by_model,
+    summary,
 )
 from app.services.costing import price_usage
-from app.agents.orchestrator import run_cost_investigation
-from app.core.security import require_api_key
 
 
 @asynccontextmanager
@@ -68,7 +71,10 @@ async def unexpected_error_handler(request: Request, exc: Exception):
     # Detailed exception text is intentionally not returned to API clients.
     return JSONResponse(
         status_code=500,
-        content={"detail": "An unexpected server error occurred", "request_id": getattr(request.state, "request_id", None)},
+        content={
+            "detail": "An unexpected server error occurred",
+            "request_id": getattr(request.state, "request_id", None),
+        },
     )
 
 
@@ -102,10 +108,16 @@ def dashboard(
     }
 
 
-@app.post(f"{settings.api_prefix}/usage", response_model=UsageOut, status_code=201, tags=["Usage ledger"], dependencies=[Depends(require_api_key)])
+@app.post(
+    f"{settings.api_prefix}/usage",
+    response_model=UsageOut,
+    status_code=201,
+    tags=["Usage ledger"],
+    dependencies=[Depends(require_api_key)],
+)
 def ingest_usage(payload: UsageIn, db: Session = Depends(get_db)):
     data = payload.model_dump()
-    data["occurred_at"] = data["occurred_at"] or datetime.now(timezone.utc)
+    data["occurred_at"] = data["occurred_at"] or datetime.now(UTC)
     try:
         data["cost_usd"] = price_usage(db, data)
     except ValueError as exc:
@@ -113,8 +125,15 @@ def ingest_usage(payload: UsageIn, db: Session = Depends(get_db)):
     record = UsageRecord(**data)
     db.add(record)
     db.flush()
-    db.add(AuditEvent(actor="system:usage-api", action="usage.ingested", entity_type="usage_record",
-                      entity_id=str(record.id), detail={"model": record.model, "cost_usd": record.cost_usd}))
+    db.add(
+        AuditEvent(
+            actor="system:usage-api",
+            action="usage.ingested",
+            entity_type="usage_record",
+            entity_id=str(record.id),
+            detail={"model": record.model, "cost_usd": record.cost_usd},
+        )
+    )
     db.commit()
     db.refresh(record)
     return record
@@ -144,39 +163,77 @@ def list_usage(
         query = query.filter(UsageRecord.occurred_at <= to_date)
     total = query.count()
     rows = query.order_by(UsageRecord.occurred_at.desc()).offset(offset).limit(limit).all()
-    return {"items": [{
-        "id": r.id, "occurred_at": r.occurred_at, "department": r.department,
-        "project": r.project, "agent_name": r.agent_name, "provider": r.provider,
-        "model": r.model, "input_tokens": r.input_tokens,
-        "cached_input_tokens": r.cached_input_tokens, "output_tokens": r.output_tokens,
-        "reasoning_tokens": r.reasoning_tokens,
-        "total_tokens": r.input_tokens + r.output_tokens + r.reasoning_tokens,
-        "requests": r.requests, "tasks_completed": r.tasks_completed,
-        "latency_ms": r.latency_ms, "quality_score": r.quality_score,
-        "cost_usd": r.cost_usd,
-    } for r in rows], "total": total, "limit": limit, "offset": offset}
+    return {
+        "items": [
+            {
+                "id": r.id,
+                "occurred_at": r.occurred_at,
+                "department": r.department,
+                "project": r.project,
+                "agent_name": r.agent_name,
+                "provider": r.provider,
+                "model": r.model,
+                "input_tokens": r.input_tokens,
+                "cached_input_tokens": r.cached_input_tokens,
+                "output_tokens": r.output_tokens,
+                "reasoning_tokens": r.reasoning_tokens,
+                "total_tokens": r.input_tokens + r.output_tokens + r.reasoning_tokens,
+                "requests": r.requests,
+                "tasks_completed": r.tasks_completed,
+                "latency_ms": r.latency_ms,
+                "quality_score": r.quality_score,
+                "cost_usd": r.cost_usd,
+            }
+            for r in rows
+        ],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 @app.get(f"{settings.api_prefix}/rates", tags=["Model governance"], dependencies=[Depends(require_api_key)])
 def list_rates(db: Session = Depends(get_db)):
     rows = db.query(ModelRate).filter_by(active=True).order_by(ModelRate.provider, ModelRate.model).all()
-    return [{"provider": r.provider, "model": r.model, "input_per_1m": r.input_per_1m,
-             "cached_input_per_1m": r.cached_input_per_1m, "output_per_1m": r.output_per_1m,
-             "reasoning_per_1m": r.reasoning_per_1m, "quality_score": r.quality_score,
-             "p50_latency_ms": r.p50_latency_ms} for r in rows]
+    return [
+        {
+            "provider": r.provider,
+            "model": r.model,
+            "input_per_1m": r.input_per_1m,
+            "cached_input_per_1m": r.cached_input_per_1m,
+            "output_per_1m": r.output_per_1m,
+            "reasoning_per_1m": r.reasoning_per_1m,
+            "quality_score": r.quality_score,
+            "p50_latency_ms": r.p50_latency_ms,
+        }
+        for r in rows
+    ]
 
 
-@app.post(f"{settings.api_prefix}/investigations/run", tags=["Model governance"], dependencies=[Depends(require_api_key)])
+@app.post(
+    f"{settings.api_prefix}/investigations/run", tags=["Model governance"], dependencies=[Depends(require_api_key)]
+)
 def investigate(db: Session = Depends(get_db)):
     result = run_cost_investigation(db)
-    db.add(AuditEvent(actor="system:orchestrator", action="investigation.completed",
-                      entity_type="investigation", entity_id="latest",
-                      detail={"steps": result["steps"], "proposals_created": result["proposals_created"]}))
+    db.add(
+        AuditEvent(
+            actor="system:orchestrator",
+            action="investigation.completed",
+            entity_type="investigation",
+            entity_id="latest",
+            detail={"steps": result["steps"], "proposals_created": result["proposals_created"]},
+        )
+    )
     db.commit()
     return result
 
 
-@app.get(f"{settings.api_prefix}/optimisations", response_model=list[ProposalOut], tags=["Model governance"], dependencies=[Depends(require_api_key)])
+@app.get(
+    f"{settings.api_prefix}/optimisations",
+    response_model=list[ProposalOut],
+    tags=["Model governance"],
+    dependencies=[Depends(require_api_key)],
+)
 def proposals(status: str | None = None, db: Session = Depends(get_db)):
     query = db.query(OptimisationProposal)
     if status:
@@ -184,7 +241,11 @@ def proposals(status: str | None = None, db: Session = Depends(get_db)):
     return query.order_by(OptimisationProposal.created_at.desc()).all()
 
 
-@app.post(f"{settings.api_prefix}/optimisations/{{proposal_id}}/approve", tags=["Model governance"], dependencies=[Depends(require_api_key)])
+@app.post(
+    f"{settings.api_prefix}/optimisations/{{proposal_id}}/approve",
+    tags=["Model governance"],
+    dependencies=[Depends(require_api_key)],
+)
 def approve(proposal_id: int, payload: ApprovalIn, db: Session = Depends(get_db)):
     proposal = db.get(OptimisationProposal, proposal_id)
     if not proposal:
@@ -193,15 +254,29 @@ def approve(proposal_id: int, payload: ApprovalIn, db: Session = Depends(get_db)
         raise HTTPException(status_code=409, detail=f"Proposal is {proposal.status}")
     proposal.status = "approved"
     proposal.approved_by = payload.approved_by
-    db.add(AuditEvent(actor=payload.approved_by, action="optimisation.approved",
-                      entity_type="optimisation_proposal", entity_id=str(proposal.id),
-                      detail={"from_model": proposal.current_model, "to_model": proposal.recommended_model}))
+    db.add(
+        AuditEvent(
+            actor=payload.approved_by,
+            action="optimisation.approved",
+            entity_type="optimisation_proposal",
+            entity_id=str(proposal.id),
+            detail={"from_model": proposal.current_model, "to_model": proposal.recommended_model},
+        )
+    )
     db.commit()
-    return {"id": proposal.id, "status": proposal.status, "approved_by": proposal.approved_by,
-            "message": "Approved for sandbox execution only; production routing was not changed."}
+    return {
+        "id": proposal.id,
+        "status": proposal.status,
+        "approved_by": proposal.approved_by,
+        "message": "Approved for sandbox execution only; production routing was not changed.",
+    }
 
 
-@app.post(f"{settings.api_prefix}/optimisations/{{proposal_id}}/execute-sandbox", tags=["Model governance"], dependencies=[Depends(require_api_key)])
+@app.post(
+    f"{settings.api_prefix}/optimisations/{{proposal_id}}/execute-sandbox",
+    tags=["Model governance"],
+    dependencies=[Depends(require_api_key)],
+)
 def execute_sandbox(proposal_id: int, db: Session = Depends(get_db)):
     proposal = db.get(OptimisationProposal, proposal_id)
     if not proposal:
@@ -209,21 +284,48 @@ def execute_sandbox(proposal_id: int, db: Session = Depends(get_db)):
     if proposal.status != "approved":
         raise HTTPException(status_code=409, detail="Human approval is required before execution")
     proposal.status = "executed_sandbox"
-    proposal.executed_at = datetime.now(timezone.utc)
-    db.add(AuditEvent(actor="system:sandbox", action="optimisation.executed_sandbox",
-                      entity_type="optimisation_proposal", entity_id=str(proposal.id),
-                      detail={"recommended_model": proposal.recommended_model,
-                              "estimated_monthly_saving": proposal.expected_monthly_saving}))
+    proposal.executed_at = datetime.now(UTC)
+    db.add(
+        AuditEvent(
+            actor="system:sandbox",
+            action="optimisation.executed_sandbox",
+            entity_type="optimisation_proposal",
+            entity_id=str(proposal.id),
+            detail={
+                "recommended_model": proposal.recommended_model,
+                "estimated_monthly_saving": proposal.expected_monthly_saving,
+            },
+        )
+    )
     db.commit()
-    return {"id": proposal.id, "status": proposal.status,
-            "message": "Sandbox state updated. Production model routing was not changed."}
+    return {
+        "id": proposal.id,
+        "status": proposal.status,
+        "message": "Sandbox state updated. Production model routing was not changed.",
+    }
 
 
 @app.get(f"{settings.api_prefix}/audit", tags=["Audit"], dependencies=[Depends(require_api_key)])
-def audit(limit: int = Query(default=100, ge=1, le=500), offset: int = Query(default=0, ge=0), db: Session = Depends(get_db)):
+def audit(
+    limit: int = Query(default=100, ge=1, le=500), offset: int = Query(default=0, ge=0), db: Session = Depends(get_db)
+):
     query = db.query(AuditEvent)
     total = query.count()
     rows = query.order_by(AuditEvent.occurred_at.desc()).offset(offset).limit(limit).all()
-    return {"items": [{"id": r.id, "occurred_at": r.occurred_at, "actor": r.actor,
-             "action": r.action, "entity_type": r.entity_type, "entity_id": r.entity_id,
-             "detail": r.detail} for r in rows], "total": total, "limit": limit, "offset": offset}
+    return {
+        "items": [
+            {
+                "id": r.id,
+                "occurred_at": r.occurred_at,
+                "actor": r.actor,
+                "action": r.action,
+                "entity_type": r.entity_type,
+                "entity_id": r.entity_id,
+                "detail": r.detail,
+            }
+            for r in rows
+        ],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
