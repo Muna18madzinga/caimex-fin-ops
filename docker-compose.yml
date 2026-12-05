@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: caimex
       POSTGRES_USER: caimex
-      POSTGRES_PASSWORD: ${CAIMEX_DB_PASSWORD:-local-demo-only}
+      POSTGRES_PASSWORD: ${CAIMEX_DB_PASSWORD:?Set CAIMEX_DB_PASSWORD in .env}
     volumes:
       - db_data:/var/lib/postgresql/data
     healthcheck:
@@ -17,12 +17,19 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     environment:
-      CAIMEX_DATABASE_URL: postgresql+psycopg://caimex:${CAIMEX_DB_PASSWORD:-local-demo-only}@db:5432/caimex
-      CAIMEX_DEMO_TOKEN: ${CAIMEX_DEMO_TOKEN:-local-demo-token}
-      CAIMEX_SEED_DEMO: "1"
+      CAIMEX_DATABASE_URL: postgresql+psycopg://caimex:${CAIMEX_DB_PASSWORD:?Set CAIMEX_DB_PASSWORD in .env}@db:5432/caimex
+      AUTH_SIGNING_SECRET: ${AUTH_SIGNING_SECRET:?Set AUTH_SIGNING_SECRET in .env}
+      CAIMEX_BOOTSTRAP_TOKEN: ${CAIMEX_BOOTSTRAP_TOKEN:?Set CAIMEX_BOOTSTRAP_TOKEN in .env}
+      CAIMEX_SEED_DEMO: ${CAIMEX_SEED_DEMO:-1}
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/ready', timeout=2)"]
+      interval: 15s
+      timeout: 3s
+      start_period: 40s
+      retries: 4
 
   node:
     build:
@@ -31,7 +38,6 @@ services:
     environment:
       PORT: 8787
       CAIMEX_BIND_HOST: 0.0.0.0
-      CAIMEX_DEMO_TOKEN: ${CAIMEX_DEMO_TOKEN:-local-demo-token}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
@@ -43,8 +49,10 @@ services:
     ports:
       - "127.0.0.1:5173:80"
     depends_on:
-      - backend
-      - node
+      backend:
+        condition: service_healthy
+      node:
+        condition: service_healthy
 
 volumes:
   db_data:

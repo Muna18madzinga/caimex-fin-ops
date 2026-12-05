@@ -32,7 +32,7 @@ Set `CAIMEX_DEMO_TOKEN` to a locally generated secret before using write actions
 
 ## Containers
 
-Copy `.env.example` to `.env`, set `CAIMEX_DB_PASSWORD` and `CAIMEX_DEMO_TOKEN`, then run `docker compose up --build`. The backend migrates and seeds the synthetic fixture at startup. The web UI listens on `127.0.0.1:5173`.
+Copy `.env.example` to `.env`, set `CAIMEX_DB_PASSWORD` to a URL-safe password, set unique random values of at least 32 characters for `AUTH_SIGNING_SECRET` and `CAIMEX_BOOTSTRAP_TOKEN`, then run `docker compose up --build`. The backend migrates and seeds the synthetic fixture at startup by default. Set `CAIMEX_SEED_DEMO=0` to start with an empty ledger. The web UI listens on `127.0.0.1:5173`.
 
 ## Verification
 
