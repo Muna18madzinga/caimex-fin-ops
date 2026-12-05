@@ -16,7 +16,7 @@ export default defineConfig({
     viewport: { width: 1440, height: 960 },
   },
   webServer: [
-    { command: `python -m uvicorn backend.main:app --host 127.0.0.1 --port ${backendPort}`, url: `http://127.0.0.1:${backendPort}/api/v1/ready`, reuseExistingServer: !process.env.CI },
+    { command: `python -m uvicorn backend.main:app --host 127.0.0.1 --port ${backendPort}`, url: `http://127.0.0.1:${backendPort}/api/v1/ready`, reuseExistingServer: !process.env.CI, env: { AUTH_SIGNING_SECRET: process.env.AUTH_SIGNING_SECRET ?? 'local-e2e-signing-secret-at-least-32-chars', CAIMEX_BOOTSTRAP_TOKEN: process.env.CAIMEX_BOOTSTRAP_TOKEN ?? 'local-e2e-bootstrap-token-at-least-32-chars', CAIMEX_DATABASE_URL: process.env.CAIMEX_DATABASE_URL ?? 'sqlite:///./caimex-e2e.db', CAIMEX_SEED_DEMO: '1' } },
     { command: `tsx server/index.ts`, url: `http://127.0.0.1:${nodePort}/api/health`, reuseExistingServer: !process.env.CI, env: { PORT: nodePort, CAIMEX_BIND_HOST: '127.0.0.1' } },
     { command: `vite preview --host 127.0.0.1 --port ${webPort} --strictPort`, url: `http://127.0.0.1:${webPort}`, reuseExistingServer: !process.env.CI, env: { CAIMEX_BACKEND_URL: `http://127.0.0.1:${backendPort}`, CAIMEX_NODE_PORT: nodePort } },
   ],
