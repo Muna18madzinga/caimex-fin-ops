@@ -7,6 +7,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-backend-009688)
 ![React](https://img.shields.io/badge/React_19-web_app-61dafb)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 CAIMEX monitors, predicts and optimises enterprise AI expenditure. It does more than chart a provider bill: five specialised agents explain *why* spend moved, test cheaper models against quality floors, forecast the budget impact, and route every consequential change through human approval before it is executed and verified.
 
@@ -23,6 +24,7 @@ The demo runs on **Nexus Enterprises**, a fictional company with 15 production A
 - [Quality checks and CI](#quality-checks-and-ci)
 - [Data honesty](#data-honesty)
 - [Limitations](#limitations)
+- [License](#license)
 
 ## The problem
 
@@ -349,3 +351,7 @@ Screenshots live in `artifacts/devpost/screenshots/` (1440 × 960, captured from
 ## Vision
 
 Managing the cost of artificial intelligence should be as intelligent as the artificial intelligence itself. CAIMEX AI FinOps aims to let organisations adopt AI with confidence, control expenditure, cut waste and get the most value from every AI operation.
+
+## License
+
+Released under the [MIT License](LICENSE).
