@@ -7,7 +7,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
-from .auth import require_write_access
+from .auth import Principal, require_roles
 from .database import get_db
 from .models import Usage
 from .pricing import price_tokens
@@ -62,9 +62,11 @@ def build_usage(body: UsageSubmission) -> dict:
     }
 
 
-@router.post("/usage", status_code=201, dependencies=[Depends(require_write_access)])
-def ingest_usage(body: UsageSubmission, db: Annotated[Session, Depends(get_db)]) -> dict:
+@router.post("/usage", status_code=201)
+def ingest_usage(body: UsageSubmission, db: Annotated[Session, Depends(get_db)],
+                 user: Annotated[Principal, Depends(require_roles("org_admin", "ai_engineer"))]) -> dict:
     values = build_usage(body)
+    values["organization_id"] = user.organization_id
     dialect = db.get_bind().dialect.name
     insert = pg_insert if dialect == "postgresql" else sqlite_insert
     statement = insert(Usage).values(**values).on_conflict_do_nothing(index_elements=[Usage.id])

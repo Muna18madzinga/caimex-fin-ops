@@ -18,6 +18,7 @@ class Usage(Base):
     )
 
     id: Mapped[str] = mapped_column(String(120), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), index=True, default="demo", nullable=False)
     date: Mapped[str] = mapped_column(String(10), index=True)
     month: Mapped[str] = mapped_column(String(7), index=True)
     workloadId: Mapped[str] = mapped_column(String(80))
@@ -45,6 +46,7 @@ class Investigation(Base):
     __tablename__ = "investigations"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    organization_id: Mapped[str] = mapped_column(String(36), index=True, default="demo", nullable=False)
     month: Mapped[str] = mapped_column(String(7), index=True)
     prompt: Mapped[str] = mapped_column(String(2000))
     created_at: Mapped[str] = mapped_column(String(40), index=True)

@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .analytics import forecast, period_rows, roi, totals
-from .auth import require_write_access
+from .auth import CurrentUser, Principal, require_roles, router as auth_router, ai_context_router
 from .database import get_db
 from .ingestion import router as ingestion_router
 from .investigation import investigate
@@ -32,10 +32,12 @@ app = FastAPI(title="CAIMEX AI FinOps", version="1.0", lifespan=lifespan)
 API = "/api/v1"
 Db = Annotated[Session, Depends(get_db)]
 app.include_router(ingestion_router)
+app.include_router(auth_router)
+app.include_router(ai_context_router)
 
 
-def read_rows(db: Session) -> list[Usage]:
-    return list(db.scalars(select(Usage).order_by(Usage.date, Usage.id)))
+def read_rows(db: Session, organization_id: str) -> list[Usage]:
+    return list(db.scalars(select(Usage).where(Usage.organization_id == organization_id).order_by(Usage.date, Usage.id)))
 
 
 def serialize(row: Usage) -> dict:
@@ -58,14 +60,14 @@ def ready() -> dict:
 
 
 @app.get(API + "/bootstrap")
-def bootstrap(db: Db) -> dict:
-    rows = read_rows(db)
+def bootstrap(db: Db, user: CurrentUser) -> dict:
+    rows = read_rows(db, user.organization_id)
     return {"usage": [serialize(row) for row in rows], "synthetic": bool(rows) and all(row.synthetic for row in rows)}
 
 
 @app.get(API + "/summary")
-def summary(db: Db, period: Literal["this-month", "last-3-months", "ytd", "last-12-months"] = "this-month") -> dict:
-    current, previous = period_rows(read_rows(db), period)
+def summary(db: Db, user: CurrentUser, period: Literal["this-month", "last-3-months", "ytd", "last-12-months"] = "this-month") -> dict:
+    current, previous = period_rows(read_rows(db, user.organization_id), period)
     return {
         "totals": totals(current),
         "previous": totals(previous) if previous is not None else None,
@@ -74,12 +76,12 @@ def summary(db: Db, period: Literal["this-month", "last-3-months", "ytd", "last-
 
 
 @app.get(API + "/usage")
-def usage(db: Db, dateFrom: date | None = None, dateTo: date | None = None,
+def usage(db: Db, user: CurrentUser, dateFrom: date | None = None, dateTo: date | None = None,
           provider: str | None = None, model: str | None = None, department: str | None = None,
           workload: str | None = None, page: int = Query(1, ge=1), limit: int = Query(100, ge=1, le=500)) -> dict:
     if dateFrom and dateTo and dateFrom > dateTo:
         raise HTTPException(422, "dateFrom must be on or before dateTo")
-    filters = []
+    filters = [Usage.organization_id == user.organization_id]
     if dateFrom:
         filters.append(Usage.date >= dateFrom.isoformat())
     if dateTo:
@@ -95,19 +97,19 @@ def usage(db: Db, dateFrom: date | None = None, dateTo: date | None = None,
 
 
 @app.get(API + "/forecast")
-def forecast_route(db: Db, horizon: int = Query(4, ge=1, le=12),
+def forecast_route(db: Db, user: CurrentUser, horizon: int = Query(4, ge=1, le=12),
                    adoption: float = Query(0, ge=-0.95, le=1)) -> dict:
-    return forecast(read_rows(db), horizon, adoption)
+    return forecast(read_rows(db, user.organization_id), horizon, adoption)
 
 
 @app.get(API + "/roi")
-def roi_route(db: Db, period: Literal["this-month", "last-3-months", "ytd", "last-12-months"] = "this-month") -> dict:
-    current, _ = period_rows(read_rows(db), period)
+def roi_route(db: Db, user: CurrentUser, period: Literal["this-month", "last-3-months", "ytd", "last-12-months"] = "this-month") -> dict:
+    current, _ = period_rows(read_rows(db, user.organization_id), period)
     return roi(current, load_fixture())
 
 
 @app.get(API + "/catalog")
-def catalog() -> dict:
+def catalog(_user: CurrentUser) -> dict:
     reference = {key: val for key, val in load_fixture().items() if key not in {"usage", "replays"}}
     return {**reference, "rateUsage": "Illustrative demo pricing in USD"}
 
@@ -137,17 +139,19 @@ def record(row: Investigation) -> dict:
 
 
 @app.get(API + "/investigations")
-def investigations(db: Db, limit: int = Query(50, ge=1, le=200)) -> dict:
-    rows = db.scalars(select(Investigation).order_by(Investigation.created_at.desc()).limit(limit))
+def investigations(db: Db, user: CurrentUser, limit: int = Query(50, ge=1, le=200)) -> dict:
+    rows = db.scalars(select(Investigation).where(Investigation.organization_id == user.organization_id).order_by(Investigation.created_at.desc()).limit(limit))
     return {"items": [record(row) for row in rows]}
 
 
-@app.post(API + "/investigations", status_code=201, dependencies=[Depends(require_write_access)])
-def create_investigation(body: InvestigationRequest, db: Db) -> dict:
-    rows = read_rows(db)
+@app.post(API + "/investigations", status_code=201)
+def create_investigation(body: InvestigationRequest, db: Db,
+                         user: Annotated[Principal, Depends(require_roles("org_admin", "finops_manager", "financial_analyst"))]) -> dict:
+    rows = read_rows(db, user.organization_id)
     if not any(row.month == body.month for row in rows):
         raise HTTPException(404, "No usage records for the requested month")
     event = investigate(rows, body.month, body.prompt)
+    event.organization_id = user.organization_id
     db.add(event)
     db.commit()
     return record(event)

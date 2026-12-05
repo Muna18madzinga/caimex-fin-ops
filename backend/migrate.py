@@ -7,6 +7,7 @@ from sqlalchemy import inspect
 
 from . import models  # noqa: F401
 from .database import Base, DATABASE_URL, engine
+from . import auth  # noqa: F401
 
 if find_spec("backend.governance") is not None:
     from . import governance  # noqa: F401

@@ -1,5 +1,6 @@
 fastapi==0.115.12
 uvicorn==0.34.2
 SQLAlchemy==2.0.41
+email-validator==2.2.0
 alembic==1.15.2
 psycopg[binary]==3.2.9
