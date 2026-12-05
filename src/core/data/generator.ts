@@ -143,7 +143,12 @@ export function generateUsage(start = ORG.dataStart, end = ORG.dataEnd, workload
 
 let cache: UsageRecord[] | null = null;
 
-/** The canonical demo dataset (memoised). */
+/** Install the database snapshot before mounting the dashboard. */
+export function setUsageSnapshot(records: UsageRecord[]) {
+  cache = records;
+}
+
+/** Usage loaded from the service, or generated when running the offline demo. */
 export function getUsage(): UsageRecord[] {
   if (!cache) cache = generateUsage();
   return cache;
