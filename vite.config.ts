@@ -9,13 +9,13 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api/v1': process.env.CAIMEX_BACKEND_URL ?? 'http://localhost:8000',
-      '/api': 'http://localhost:8787',
+      '/api': `http://localhost:${process.env.CAIMEX_NODE_PORT ?? '8787'}`,
     },
   },
   preview: {
     proxy: {
       '/api/v1': process.env.CAIMEX_BACKEND_URL ?? 'http://localhost:8000',
-      '/api': 'http://localhost:8787',
+      '/api': `http://localhost:${process.env.CAIMEX_NODE_PORT ?? '8787'}`,
     },
   },
   build: {

@@ -18,6 +18,6 @@ export default defineConfig({
   webServer: [
     { command: `python -m uvicorn backend.main:app --host 127.0.0.1 --port ${backendPort}`, url: `http://127.0.0.1:${backendPort}/api/v1/ready`, reuseExistingServer: !process.env.CI },
     { command: `tsx server/index.ts`, url: `http://127.0.0.1:${nodePort}/api/health`, reuseExistingServer: !process.env.CI, env: { PORT: nodePort, CAIMEX_BIND_HOST: '127.0.0.1' } },
-    { command: `vite preview --host 127.0.0.1 --port ${webPort} --strictPort`, url: `http://127.0.0.1:${webPort}`, reuseExistingServer: !process.env.CI, env: { CAIMEX_BACKEND_URL: `http://127.0.0.1:${backendPort}` } },
+    { command: `vite preview --host 127.0.0.1 --port ${webPort} --strictPort`, url: `http://127.0.0.1:${webPort}`, reuseExistingServer: !process.env.CI, env: { CAIMEX_BACKEND_URL: `http://127.0.0.1:${backendPort}`, CAIMEX_NODE_PORT: nodePort } },
   ],
 });

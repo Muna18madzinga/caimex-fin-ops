@@ -58,6 +58,7 @@ test('investigation, approvals, audit, settings and mobile navigation work end t
   await navigation.getByRole('link', { name: 'Reports & audit' }).click();
   await expect(page.getByRole('heading', { name: 'Reports & audit' })).toBeVisible();
 
+  await page.setViewportSize({ width: 1440, height: 960 });
   await page.reload();
   await connect(page);
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Optimisation centre' }).click();
