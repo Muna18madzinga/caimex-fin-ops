@@ -280,8 +280,8 @@ function DemoInvestigation() {
     {
       title: 'Outcome verified',
       summary: verifiedReplays.length
-        ? `Replayed ${verifiedReplays[0]!.days} days of real traffic under the new policies: ${usd(replaySavings)} lower cost, quality floor held.`
-        : 'Replays the month’s traffic under the approved policies and checks quality and latency guardrails.',
+        ? `Replayed ${verifiedReplays[0]!.days} days of synthetic usage under the new policies: ${usd(replaySavings)} lower estimated cost.`
+        : 'Replays the month’s synthetic usage under the approved policies to estimate cost.',
       kind: 'simulated',
     },
   ];
@@ -821,7 +821,7 @@ function VerificationDetail({ report }: { report: Report }) {
         })}
         <li className="flex items-start gap-2 text-muted">
           <FlaskConical size={14} className="mt-0.5 shrink-0 text-[#b9a5ff]" aria-hidden />
-          Replay is a simulation on recorded token counts. Production savings are confirmed by the Cost Insight Agent’s next daily scans once the policy is live.
+          Replay estimates costs using synthetic token counts.
         </li>
       </ul>
     </>

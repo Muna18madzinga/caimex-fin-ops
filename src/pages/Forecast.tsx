@@ -7,6 +7,8 @@ import { Panel, PanelHeader, Kpi, Chip, DemoTag, LegendDot, Meter } from '../com
 import { ChartTooltip } from '../components/charts';
 import { SERIES, axisProps, yAxisProps } from '../components/chartTheme';
 import { useStore } from '../state/store';
+import { STATIC_DEMO } from '../state/api';
+import { useServiceData } from '../state/useServiceData';
 import { forecastSeries, departmentOutlook, fiscalYearOutlook } from '../core/forecast';
 import { detectOpportunities } from '../core/optimisation';
 import { agentActivity } from '../core/agents';
@@ -24,6 +26,7 @@ export default function Forecast() {
   const defaultApplied = opps.filter((o) => ['approved', 'executed', 'verified'].includes(opp[o.id]?.status ?? '')).map((o) => o.id);
   const [applied, setApplied] = useState<string[]>(defaultApplied);
   const [adoption, setAdoption] = useState(0);
+  const serviceForecast = useServiceData<{ method: string; forecasts: { month: string; forecast: number }[] }>(`/forecast?horizon=4&adoption=${adoption}`);
 
   const opts = useMemo(() => ({ applied, adoption, budgetOverrides, horizon: 4 }), [applied, adoption, budgetOverrides]);
   const series = useMemo(() => forecastSeries(opts), [opts]);
@@ -61,6 +64,20 @@ export default function Forecast() {
         description="Bottom-up forecast from each agent’s run-rate and volume trend, set against departmental budgets. Change the scenario to see the effect of approvals."
         actions={<DemoTag />}
       />
+      {!STATIC_DEMO && (
+        <Panel>
+          <PanelHeader title="Database run-rate forecast" subtitle={serviceForecast?.data?.method ?? 'Forecast calculated by the CAIMEX service'} />
+          <div className="px-5 pb-5 text-sm text-muted">
+            {serviceForecast?.error ? <p role="alert" className="text-rose">{serviceForecast.error}</p>
+              : !serviceForecast?.data ? <p role="status">Loading service forecast…</p>
+              : !serviceForecast.data.forecasts.length ? <p>No usage is available to forecast.</p>
+              : <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">{serviceForecast.data.forecasts.map((point) => (
+                <li key={point.month}>{monthLabel(point.month, true)} <strong className="block text-fg">{usd(point.forecast)}</strong></li>
+              ))}</ul>}
+            <p className="mt-3">The scenario charts below calculate projections in this browser from loaded usage and the selected optimisation policies.</p>
+          </div>
+        </Panel>
+      )}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Kpi label={`${monthLabel(NEXT, true)} forecast`} icon={<CalendarRange size={15} />} accent={next.forecast! > next.budget ? 'rose' : 'cyan'} value={usd(next.forecast!)} foot={<span className={next.forecast! > next.budget ? 'text-rose' : 'text-emerald'}>{next.forecast! > next.budget ? `${usd(next.forecast! - next.budget)} over` : `${usd(next.budget - next.forecast!)} under`} the {usd(next.budget)} budget</span>} />

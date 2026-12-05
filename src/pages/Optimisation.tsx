@@ -286,8 +286,8 @@ function OpportunityDetail({ o }: { o: Opportunity }) {
               )}
               {st.status === 'verified' && st.replay && (
                 <div className="text-[12.5px]">
-                  <div className="flex items-center gap-1.5 font-medium text-emerald"><CircleCheck size={14} aria-hidden /> {usd(st.replay.savings)} saved on {st.replay.days} days of traffic</div>
-                  <p className="mt-1 text-muted">{usd(st.replay.actualCost)} actual vs {usd(st.replay.replayedCost)} under the policy. Simulated on recorded token counts.</p>
+                  <div className="flex items-center gap-1.5 font-medium text-emerald"><CircleCheck size={14} aria-hidden /> {usd(st.replay.savings)} estimated savings over {st.replay.days} replay days</div>
+                  <p className="mt-1 text-muted">{usd(st.replay.actualCost)} baseline vs {usd(st.replay.replayedCost)} under the policy. Simulated on synthetic token counts.</p>
                 </div>
               )}
               {st.status === 'rejected' && <p className="text-[12px] text-muted">No change will be made. The agent will re-propose if the inefficiency grows by 25%.</p>}

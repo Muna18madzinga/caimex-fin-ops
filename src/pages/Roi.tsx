@@ -7,6 +7,8 @@ import { Panel, PanelHeader, Kpi, Chip, Segmented, DemoTag, LegendDot } from '..
 import { ChartTooltip } from '../components/charts';
 import { SERIES, axisProps, yAxisProps } from '../components/chartTheme';
 import { useStore } from '../state/store';
+import { STATIC_DEMO } from '../state/api';
+import { useServiceData } from '../state/useServiceData';
 import { filterUsage, getPeriod, PERIOD_OPTIONS, pctChange, monthsInRange } from '../core/analytics';
 import { getUsage } from '../core/data/generator';
 import { roiBy, roiSeries, roiTotals, ROI_ASSUMPTIONS } from '../core/roi';
@@ -24,6 +26,7 @@ function Estimated() {
 export default function Roi() {
   const { period: periodId, setPeriod } = useStore();
   const period = getPeriod(periodId);
+  const serviceRoi = useServiceData<{ organisation: { netValue: number; roi: number | null; value: number } }>(`/roi?period=${periodId}`);
 
   const d = useMemo(() => {
     const rows = filterUsage(period);
@@ -46,6 +49,21 @@ export default function Roi() {
         description="What AI spend buys. Spend, tasks and acceptance are measured; hours saved and business value are estimates from time-study benchmarks."
         actions={<><DemoTag /><Segmented label="Reporting period" value={periodId} options={PERIOD_OPTIONS} onChange={setPeriod} /></>}
       />
+      {!STATIC_DEMO && (
+        <Panel>
+          <PanelHeader title="Database ROI estimate" subtitle="Estimated from recorded usage and workspace labour assumptions." />
+          <div className="px-5 pb-5 text-sm text-muted">
+            {serviceRoi?.error ? <p role="alert" className="text-rose">{serviceRoi.error}</p>
+              : !serviceRoi?.data ? <p role="status">Loading service ROI…</p>
+              : <dl className="grid grid-cols-3 gap-3">
+                <div><dt>Gross business value</dt><dd className="text-fg">{usd(serviceRoi.data.organisation.value)}</dd></div>
+                <div><dt>Net business value</dt><dd className="text-fg">{usd(serviceRoi.data.organisation.netValue)}</dd></div>
+                <div><dt>Return on spend</dt><dd className="text-fg">{serviceRoi.data.organisation.roi === null ? 'Unavailable' : `${serviceRoi.data.organisation.roi.toFixed(1)}×`}</dd></div>
+              </dl>}
+            <p className="mt-3">The charts below calculate workload and historical breakdowns in this browser from loaded usage.</p>
+          </div>
+        </Panel>
+      )}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         <Kpi label="Operating cost" icon={<Measured />} accent="electric" value={usd(d.t.operatingCost)} foot={`${usd(d.t.modelCost)} model + ${usd(d.t.platformCost)} platform`} />

@@ -7,7 +7,9 @@ import type { DepartmentId } from '../core/data/catalog';
 import { detectOpportunities, replayPolicy, type ReplayResult } from '../core/optimisation';
 import { api, errorMessage, STATIC_DEMO } from './api';
 
-export const CURRENT_USER = { name: 'Amara Okafor', role: 'FinOps Lead', initials: 'AO' };
+export const CURRENT_USER = STATIC_DEMO
+  ? { name: 'Amara Okafor', role: 'FinOps Lead', initials: 'AO' }
+  : { name: 'Demo FinOps Manager', role: 'Shared demo access', initials: 'DF' };
 
 export type OppStatus = 'proposed' | 'approved' | 'rejected' | 'executed' | 'verified' | 'execution_failed';
 
