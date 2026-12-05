@@ -1,63 +1,101 @@
 # API reference
 
-All business endpoints are versioned under `/api/v1`. Interactive request schemas and response models are published at `/docs` and `/openapi.json`.
+Base URL: `/api/v1` on the backend (port `8000`), or through the web proxy at `http://127.0.0.1:5173/api/v1` when running with Docker Compose.
 
-## System
+Interactive documentation is generated from the code and served by the backend at **`/docs`** (Swagger UI) and **`/redoc`**; the raw schema is at `/openapi.json`.
 
-- `GET /health` — liveness response with service version and environment.
-- `GET /ready` — verifies that the configured database can execute a simple query; returns `503` if unavailable.
+## Authentication
 
-## Executive analytics
+Except for the system endpoints and `auth/bootstrap`, `auth/login` and `auth/organizations`, every request needs a bearer token:
 
-- `GET /api/v1/dashboard` — returns `summary`, `forecast`, `spend_by_model`, and `spend_by_agent`.
-- Optional `from` and `to` ISO-8601 timestamps filter summary and breakdown metrics. The start must not be later than the end. Forecast remains the current-month projection.
-
-## Usage ledger
-
-- `POST /api/v1/usage` — validates and prices a usage event using the active model rate card, persists it, and records an audit event. Cached input tokens cannot exceed total input tokens.
-- `GET /api/v1/usage` — returns `{items,total,limit,offset}`. Supports `limit` (1–500), `offset`, `department`, `agent`, `model`, `from`, and `to` filters.
-
-Example request:
-
-```json
-{
-  "department": "Customer Support",
-  "agent_name": "Support Triage Agent",
-  "provider": "Anthropic",
-  "model": "claude-haiku-demo",
-  "input_tokens": 12000,
-  "cached_input_tokens": 3000,
-  "output_tokens": 1500,
-  "reasoning_tokens": 0,
-  "requests": 1,
-  "tasks_completed": 1,
-  "latency_ms": 610,
-  "quality_score": 95.2
-}
+```http
+Authorization: Bearer <token>
 ```
 
-## Model governance
+```bash
+# First run only: create the organisation and its administrator
+curl -X POST http://127.0.0.1:8000/api/v1/auth/bootstrap \
+  -H 'Content-Type: application/json' \
+  -d '{"bootstrap_token":"<CAIMEX_BOOTSTRAP_TOKEN>","organization":"Nexus Enterprises",
+       "email":"admin@nexus.example","password":"a-long-passphrase"}'
 
-- `GET /api/v1/rates` — active rate card.
-- `POST /api/v1/investigations/run` — runs the cost-investigation workflow and generates advisory proposals.
-- `GET /api/v1/optimisations?status=awaiting_approval` — lists proposals, optionally filtered by status.
-- `POST /api/v1/optimisations/{id}/approve` — records a named approver. Only pending proposals can be approved.
-- `POST /api/v1/optimisations/{id}/execute-sandbox` — requires approved status and records sandbox execution. It never changes production routing.
-
-Approval request:
-
-```json
-{"approved_by": "FinOps Lead"}
+# Sign in
+curl -X POST http://127.0.0.1:8000/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"admin@nexus.example","password":"a-long-passphrase"}'
 ```
 
-## Audit
+All data is scoped to the caller's organisation.
 
-- `GET /api/v1/audit?limit=100&offset=0` — paginated audit events, including usage ingestion, investigation completion, approvals and sandbox execution.
+## Endpoints
 
-## API key
+### System
 
-When `CAIMEX_API_KEY` is configured, send `X-API-Key: <configured-value>` on all `/api/v1` requests. `/health`, `/ready`, and `/docs` remain available for service operations and API discovery. Use a proper identity provider and role-based authorisation for multi-user production deployments.
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| GET | `/health` | — | Liveness |
+| GET | `/ready` | — | Readiness: database schema is available |
 
-## Request tracing and errors
+### Authentication and users
 
-The API accepts an optional `X-Request-ID`; otherwise it generates one. The response echoes the ID. Unexpected server errors return a generic message and request ID rather than internal exception details. Validation errors return `422`; missing resources return `404`; invalid workflow transitions return `409`; missing/invalid API keys return `401`.
+| Method | Path | Roles | Description |
+| --- | --- | --- | --- |
+| POST | `/auth/bootstrap` | bootstrap token | Create the first organisation and administrator (once) |
+| POST | `/auth/organizations` | provisioning token (`x-caimex-org-provisioning-token`) | Provision another organisation |
+| POST | `/auth/login` | — | Exchange email and password for a bearer token (throttled) |
+| GET | `/auth/me` | any | Current principal |
+| GET | `/auth/users` | `org_admin` | List users in the organisation |
+| POST | `/auth/users` | `org_admin` | Create a user with a role |
+
+### Usage ledger
+
+| Method | Path | Roles | Description |
+| --- | --- | --- | --- |
+| GET | `/usage` | any | Usage records with filters |
+| POST | `/usage` | `org_admin`, `ai_engineer` | Ingest usage; cost is priced server-side from the rate card |
+
+### Analytics
+
+| Method | Path | Roles | Description |
+| --- | --- | --- | --- |
+| GET | `/bootstrap` | any | Initial payload for the web app |
+| GET | `/summary` | any | Spend, tokens, requests and tasks for a period, with cost breakdown by token type |
+| GET | `/forecast` | any | Spend forecast |
+| GET | `/roi` | any | Measured cost and estimated value by department and use case |
+| GET | `/catalog` | any | Departments, workloads, models and providers |
+
+### Investigations
+
+| Method | Path | Roles | Description |
+| --- | --- | --- | --- |
+| GET | `/investigations` | any | Persisted investigation history |
+| POST | `/investigations` | `org_admin`, `finops_manager`, `financial_analyst` | Run an investigation. Body: `{"month": "2026-11", "prompt": "Why did spend rise?"}` |
+
+### Governance
+
+| Method | Path | Roles | Description |
+| --- | --- | --- | --- |
+| GET | `/governance/state` | any | Proposals, decisions, budgets and events |
+| POST | `/governance/proposals/{id}/{action}` | `org_admin`, `finops_manager` | `action` is `approve`, `reject`, `execute` or `verify`. Execution requires a prior approval by a different user and is refused for high-risk proposals |
+| PUT | `/governance/budgets/{department}/{month}` | `org_admin`, `finops_manager` | Set a departmental budget |
+
+### AI context
+
+| Method | Path | Roles | Description |
+| --- | --- | --- | --- |
+| GET | `/ai-context` | any | Organisation ledger context consumed by the Node AI gateway |
+
+## AI gateway (Node)
+
+Served on port `8787`, proxied at `/api/ai/*`.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/api/health` | Liveness |
+| GET | `/api/ai/status` | Which provider is configured |
+| POST | `/api/ai/ask` | Free-form question answered by an LLM calling CAIMEX analytics tools (needs a provider key and a signed-in user) |
+| GET | `/api/rate-card` | Model prices and source date |
+
+## Errors
+
+Errors use FastAPI's standard shape, `{"detail": ...}`. Status codes: `401` (missing or invalid token), `403` (role or separation-of-duties violation), `404`, `409` (conflicting state, such as a second bootstrap), `422` (validation), `429` (sign-in throttled), `503` (database not ready).
