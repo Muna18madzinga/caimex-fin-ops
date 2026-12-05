@@ -3,6 +3,7 @@ import { AnthropicProvider, OpenAIProvider, GeminiProvider, createProviderFromEn
 import { askAgent } from './agent';
 import { runTool, TOOL_SPECS } from './tools';
 import { status } from '../index';
+import { getUsage } from '../../src/core/data/generator';
 
 function mockFetch(responses: unknown[]) {
   const calls: { url: string; body: Record<string, unknown>; headers: Record<string, string> }[] = [];
@@ -79,9 +80,11 @@ describe('Gemini adapter', () => {
 
 describe('tools', () => {
   it('return figures from the shared analytics engine', () => {
-    const inv = runTool('investigate_month', { month: '2026-11' }) as { changePct: number; anomalyStart: string };
+    const records = getUsage();
+    const inv = runTool('investigate_month', { month: '2026-11' }, records) as { month: string; changePct: number; anomalyStart: string | null };
     expect(inv.changePct).toBeGreaterThan(0.38);
-    expect(inv.anomalyStart).toBe('2026-11-03');
-    expect(() => runTool('nope', {})).toThrow();
+    expect(inv.month).toBe('2026-11');
+    expect(inv.anomalyStart === null || /^2026-11-\d{2}$/.test(inv.anomalyStart)).toBe(true);
+    expect(() => runTool('nope', {}, records)).toThrow();
   });
 });

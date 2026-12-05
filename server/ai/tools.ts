@@ -1,7 +1,7 @@
 import type { ToolSpec } from '../../src/core/ai/types';
 import { groupBy, sumTotals, type Dimension } from '../../src/core/analytics';
 import type { UsageRecord } from '../../src/core/data/generator';
-import { addMonths, daysInMonth } from '../../src/core/time';
+import { addMonths } from '../../src/core/time';
 
 /**
  * Tools receive usage explicitly from the authenticated FastAPI session. They
