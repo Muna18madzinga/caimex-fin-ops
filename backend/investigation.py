@@ -22,9 +22,9 @@ def investigate(rows: list[Usage], month: str, prompt: str) -> Investigation:
     total, prior_total = totals(current)["cost"], totals(previous)["cost"]
     old, new = cost_by(previous, "workloadId"), cost_by(current, "workloadId")
     drivers = [
-        {"workloadId": key, "cost": current_cost, "priorCost": old.get(key, 0),
-         "delta": current_cost - old.get(key, 0)}
-        for key, current_cost in new.items()
+        {"workloadId": key, "cost": new.get(key, 0), "priorCost": old.get(key, 0),
+         "delta": new.get(key, 0) - old.get(key, 0)}
+        for key in sorted(old.keys() | new.keys())
     ]
     drivers.sort(key=lambda driver: driver["delta"], reverse=True)
     daily = cost_by(rows, "date")
@@ -57,3 +57,4 @@ def investigate(rows: list[Usage], month: str, prompt: str) -> Investigation:
     }
     return Investigation(id=str(uuid4()), month=month, prompt=prompt,
                          created_at=datetime.now(timezone.utc).isoformat(), report=report)
+

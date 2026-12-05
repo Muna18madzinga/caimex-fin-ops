@@ -116,6 +116,12 @@ class InvestigationRequest(BaseModel):
     month: str = Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")
     prompt: str = Field(min_length=1, max_length=2000)
 
+    @field_validator("month")
+    @classmethod
+    def valid_month(cls, value: str) -> str:
+        date.fromisoformat(value + "-01")
+        return value
+
     @field_validator("prompt")
     @classmethod
     def nonblank_prompt(cls, value: str) -> str:
@@ -154,5 +160,6 @@ except ModuleNotFoundError as exc:
         raise
 else:
     app.include_router(governance_router)
+
 
 

@@ -30,3 +30,28 @@ def test_fixture_proposals_have_a_replay_window():
     assert fixture["usage"]
     assert len({row["id"] for row in fixture["usage"]}) == len(fixture["usage"])
     assert all(proposal["id"] in fixture["replays"] for proposal in fixture["proposals"])
+
+def test_twelve_month_summary_is_bounded():
+    from types import SimpleNamespace
+
+    from backend.analytics import period_rows
+
+    rows = [SimpleNamespace(month=month) for month in ("2025-11", "2025-12", "2026-11")]
+    current, comparison = period_rows(rows, "last-12-months")
+    assert [row.month for row in current] == ["2025-12", "2026-11"]
+    assert comparison is None
+
+
+def test_investigation_reports_workloads_missing_from_current_period():
+    from backend.analytics import TOTAL_FIELDS
+    from backend.investigation import investigate
+    from types import SimpleNamespace
+
+    costs = {field: Decimal(0) for field in TOTAL_FIELDS}
+    prior = SimpleNamespace(**{**costs, "cost": Decimal(12)}, id="prior",
+                            month="2026-10", date="2026-10-31", department="engineering", workloadId="ended")
+    current = SimpleNamespace(**{**costs, "cost": Decimal(4)}, id="now",
+                              month="2026-11", date="2026-11-01", department="engineering", workloadId="started")
+    report = investigate([prior, current], "2026-11", "Investigate").report
+    assert report["change"] == -8
+    assert {row["workloadId"]: row["delta"] for row in report["contributions"]} == {"started": 4, "ended": -12}

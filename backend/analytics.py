@@ -26,9 +26,12 @@ def month_shift(month: str, n: int) -> str:
 
 
 def period_rows(rows: list[Usage], period: str) -> tuple[list[Usage], list[Usage] | None]:
-    if not rows or period == "last-12-months":
+    if not rows:
         return rows, None
     current_month = max(row.month for row in rows)
+    if period == "last-12-months":
+        start = month_shift(current_month, -11)
+        return [row for row in rows if row.month >= start], None
     if period == "ytd":
         return [row for row in rows if row.month.startswith(current_month[:4])], None
     width = 1 if period == "this-month" else 3
@@ -108,3 +111,4 @@ def roi(rows: list[Usage], metadata: dict) -> dict:
                         "valueRealisation": metadata["valueRealisation"]},
         "benefits": "estimated",
     }
+
