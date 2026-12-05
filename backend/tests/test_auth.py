@@ -93,10 +93,8 @@ def test_login_lockout_expires_after_fifteen_minutes(monkeypatch):
             yield session
 
     app.dependency_overrides[get_db] = override_db
-    auth._login_failures.clear()
-    auth._login_inflight.clear()
     now = [1000.0]
-    monkeypatch.setattr(auth.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(auth.time, "time", lambda: now[0])
     try:
         client = TestClient(app)
         created = client.post("/api/v1/auth/organizations", headers={
@@ -111,7 +109,31 @@ def test_login_lockout_expires_after_fifteen_minutes(monkeypatch):
         allowed = client.post("/api/v1/auth/login", json={"email": "lockout@example.org", "password": "correct-password-value"})
         assert allowed.status_code == 200
     finally:
-        auth._login_failures.clear()
-        auth._login_inflight.clear()
         app.dependency_overrides.clear()
+        engine.dispose()
+
+
+def test_login_failure_counter_is_atomic_across_sessions(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from backend.auth import LoginThrottle, _record_login_failure
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'shared-throttle.db'}", connect_args={"timeout": 30})
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(engine)
+    key = "a" * 64
+
+    def record_failure(_):
+        with sessions() as session:
+            _record_login_failure(session, key, 2000)
+
+    try:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(record_failure, range(24)))
+        with sessions() as session:
+            row = session.get(LoginThrottle, key)
+            assert row is not None
+            assert row.failures == 24
+            assert row.window_started == 2000
+    finally:
         engine.dispose()

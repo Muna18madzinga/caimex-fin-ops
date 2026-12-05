@@ -9,13 +9,14 @@ import json
 import os
 import secrets
 import time
-from threading import Lock
 from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import ForeignKey, String, UniqueConstraint, select
+from sqlalchemy import ForeignKey, Integer, String, UniqueConstraint, case, delete, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .database import Base, get_db
@@ -44,6 +45,15 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(nullable=False)
     role: Mapped[str] = mapped_column(nullable=False)
     active: Mapped[bool] = mapped_column(default=True, nullable=False)
+
+
+class LoginThrottle(Base):
+    __tablename__ = "login_throttles"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    window_started: Mapped[int] = mapped_column(Integer, nullable=False)
+    failures: Mapped[int] = mapped_column(Integer, nullable=False)
+    last_attempt: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
 
 
 class Principal(BaseModel):
@@ -81,10 +91,6 @@ router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 Db = Annotated[Session, Depends(get_db)]
 _LOGIN_WINDOW_SECONDS = 15 * 60
 _LOGIN_MAX_FAILURES = 5
-_LOGIN_KEY_LIMIT = 10_000
-_login_failures: dict[str, list[float]] = {}
-_login_inflight: dict[str, int] = {}
-_login_lock = Lock()
 
 
 def _b64(data: bytes) -> str:
@@ -225,58 +231,51 @@ def provision_organization(
 
 
 def _login_key(client_ip: str, email: str) -> str:
-    return hashlib.sha256(f"{client_ip}\0{email}".encode()).hexdigest()
+    return hmac.new(_signing_secret(), f"{client_ip}\0{email}".encode(), hashlib.sha256).hexdigest()
 
 
-def _prune_login_failures(now: float) -> None:
-    expired = [key for key, attempts in _login_failures.items()
-               if not attempts or now - attempts[-1] >= _LOGIN_WINDOW_SECONDS]
-    for key in expired:
-        _login_failures.pop(key, None)
+def _check_login_allowed(db: Session, key: str, now: int) -> None:
+    throttle = db.get(LoginThrottle, key)
+    if throttle and now - throttle.window_started < _LOGIN_WINDOW_SECONDS and throttle.failures >= _LOGIN_MAX_FAILURES:
+        raise HTTPException(429, "Too many failed sign-in attempts. Try again in 15 minutes.")
 
 
-def _check_login_allowed(key: str, now: float) -> None:
-    with _login_lock:
-        _prune_login_failures(now)
-        if len(_login_failures.get(key, [])) + _login_inflight.get(key, 0) >= _LOGIN_MAX_FAILURES:
-            raise HTTPException(429, "Too many failed sign-in attempts. Try again in 15 minutes.")
-        _login_inflight[key] = _login_inflight.get(key, 0) + 1
+def _record_login_failure(db: Session, key: str, now: int) -> None:
+    db.execute(delete(LoginThrottle).where(LoginThrottle.last_attempt < now - 24 * 60 * 60))
+    dialect_insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+    table = LoginThrottle.__table__
+    expired = table.c.window_started <= now - _LOGIN_WINDOW_SECONDS
+    statement = dialect_insert(LoginThrottle).values(
+        key=key, window_started=now, failures=1, last_attempt=now,
+    ).on_conflict_do_update(
+        index_elements=[table.c.key],
+        set_={
+            "window_started": case((expired, now), else_=table.c.window_started),
+            "failures": case((expired, 1), else_=table.c.failures + 1),
+            "last_attempt": now,
+        },
+    )
+    db.execute(statement)
+    db.commit()
 
 
-def _record_login_failure(key: str, now: float) -> None:
-    with _login_lock:
-        remaining = _login_inflight.get(key, 1) - 1
-        if remaining:
-            _login_inflight[key] = remaining
-        else:
-            _login_inflight.pop(key, None)
-        _prune_login_failures(now)
-        if key not in _login_failures and len(_login_failures) >= _LOGIN_KEY_LIMIT:
-            _login_failures.pop(next(iter(_login_failures)))
-        _login_failures.setdefault(key, []).append(now)
-
-
-def _record_login_success(key: str) -> None:
-    with _login_lock:
-        _login_failures.pop(key, None)
-        remaining = _login_inflight.get(key, 1) - 1
-        if remaining:
-            _login_inflight[key] = remaining
-        else:
-            _login_inflight.pop(key, None)
+def _record_login_success(db: Session, key: str, now: int) -> None:
+    db.execute(delete(LoginThrottle).where(LoginThrottle.key == key))
+    db.execute(delete(LoginThrottle).where(LoginThrottle.last_attempt < now - 24 * 60 * 60))
+    db.commit()
 
 
 @router.post("/login")
 def login(body: LoginInput, request: Request, db: Db) -> dict:
-    now = time.monotonic()
+    now = int(time.time())
     key = _login_key(request.client.host if request.client else "unknown", str(body.email).lower())
-    _check_login_allowed(key, now)
+    _check_login_allowed(db, key, now)
     user = db.scalar(select(User).where(User.email == str(body.email).lower(), User.active.is_(True)))
     password_ok = _verify_password(body.password, user.password_hash if user else _dummy_password_hash)
     if not user or not password_ok:
-        _record_login_failure(key, now)
+        _record_login_failure(db, key, now)
         raise HTTPException(401, "Email or password is incorrect")
-    _record_login_success(key)
+    _record_login_success(db, key, now)
     return {"access_token": issue_token(user), "token_type": "bearer", "expires_in": 28800,
             "organization_id": user.organization_id, "role": user.role}
 
