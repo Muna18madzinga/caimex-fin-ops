@@ -1,0 +1,11 @@
+.git
+.env
+.venv
+node_modules
+dist
+playwright-report
+test-results
+*.db
+*.sqlite*
+__pycache__
+.pytest_cache

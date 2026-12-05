@@ -1,5 +1,7 @@
 # CAIMEX AI FinOps
 
+> The Nexus Enterprises figures and evaluations are reproducible synthetic demonstration data. Approval, budgets, investigations and audit records are persisted by the FastAPI service. Sandbox execution does not change live provider settings. See [local setup and verification](docs/INTEGRATION.md).
+
 **Control AI costs. Maximise AI value.**
 
 CAIMEX monitors, predicts and optimises enterprise AI expenditure. It does more than chart a provider bill: five specialised agents explain *why* spend moved, test cheaper models against quality floors, forecast the budget impact, and route every consequential change through human approval before it is executed and verified.
@@ -124,7 +126,7 @@ Latest results: [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md). Playwright uses th
 - **Free-form agent chat** needs a provider API key on the server. The adapters are tested against mocked responses; they have not been exercised against live endpoints in this build.
 - **Evaluation scores** are demo values. Production would run the eval suites through the provider APIs before proposing a change.
 - **Historical prices** are not modelled: the current rate card prices the whole year.
-- **Persistence** of approvals and budgets is per browser (local storage). A shared database and authentication with role-based approvals are needed for multi-user use.
+- **Persistence** of approvals and budgets uses the local SQLite or PostgreSQL database. Multi-user organisation isolation and role-based approval are not implemented, so this build is a shared-token demo and should not hold production financial data.
 - **Forecast range** is a planning heuristic (±7.5% widening to ±15%), not a statistical interval.
 - The JavaScript bundle is about 260 kB gzipped; route-level code splitting would reduce first load.
 

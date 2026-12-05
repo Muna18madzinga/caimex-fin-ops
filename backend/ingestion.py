@@ -71,7 +71,8 @@ def ingest_usage(body: UsageSubmission, db: Annotated[Session, Depends(get_db)])
     result = db.execute(statement)
     if not result.rowcount:
         previous = db.get(Usage, body.id)
-        if previous is None or any(getattr(previous, key) != value for key, value in values.items()):
+        identity_fields = (key for key in values if not key.startswith("cost"))
+        if previous is None or any(getattr(previous, key) != values[key] for key in identity_fields):
             raise HTTPException(409, "This usage id already identifies different data")
     db.commit()
     return {"id": body.id, "created": bool(result.rowcount)}

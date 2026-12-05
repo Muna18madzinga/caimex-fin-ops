@@ -1,4 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import { createProviderFromEnv, providerStatus } from './ai/providers';
 import { askAgent } from './ai/agent';
 import type { AiStatus } from '../src/core/ai/types';
@@ -7,6 +9,7 @@ import { MODELS, PROVIDERS, RATE_CARD_RETRIEVED } from '../src/core/data/rateCar
 const PORT = Number(process.env.PORT ?? 8787);
 
 const selfUsage = { calls: 0, inputTokens: 0, outputTokens: 0, estimatedCost: 0 };
+const chatLimits = new Map<string, { since: number; calls: number }>();
 
 function send(res: ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -37,6 +40,21 @@ export const server = createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/ai/usage') return send(res, 200, selfUsage);
     if (req.method === 'GET' && url.pathname === '/api/rate-card') return send(res, 200, { retrieved: RATE_CARD_RETRIEVED, providers: PROVIDERS, models: MODELS });
     if (req.method === 'POST' && url.pathname === '/api/ai/ask') {
+      const token = process.env.CAIMEX_DEMO_TOKEN;
+      const supplied = req.headers['x-caimex-token'];
+      if (!token) return send(res, 503, { error: 'not_configured', message: 'AI chat access is disabled until a demo token is configured.' });
+      const expected = Buffer.from(token);
+      const actual = Buffer.from(typeof supplied === 'string' ? supplied : '');
+      if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+        return send(res, 401, { error: 'unauthorized', message: 'A valid demo token is required.' });
+      }
+      const client = req.socket.remoteAddress ?? 'unknown';
+      const now = Date.now();
+      const limit = chatLimits.get(client);
+      const current = limit && now - limit.since < 60_000 ? limit : { since: now, calls: 0 };
+      if (current.calls >= 20) return send(res, 429, { error: 'rate_limited', message: 'Try again in a minute.' });
+      current.calls += 1;
+      chatLimits.set(client, current);
       const provider = createProviderFromEnv();
       if (!provider) {
         return send(res, 503, {
@@ -56,12 +74,13 @@ export const server = createServer(async (req, res) => {
     }
     return send(res, 404, { error: 'not_found' });
   } catch (e) {
-    return send(res, 502, { error: 'upstream_error', message: (e as Error).message });
+    console.error('CAIMEX provider request failed', e);
+    return send(res, 502, { error: 'upstream_error', message: 'The AI provider request failed.' });
   }
 });
 
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()!)) {
-  server.listen(PORT, () => {
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  server.listen(PORT, process.env.CAIMEX_BIND_HOST ?? '127.0.0.1', () => {
     const s = status();
     console.log(`CAIMEX API listening on http://localhost:${PORT}`);
     console.log(s.active ? `LLM provider: ${s.active.provider} (${s.active.model})` : 'LLM provider: none configured (deterministic agents only)');

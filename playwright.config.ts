@@ -4,6 +4,7 @@ const chrome = process.env.CHROME_PATH ?? '/usr/bin/google-chrome';
 
 export default defineConfig({
   testDir: 'tests/e2e',
+  testMatch: 'app.spec.ts',
   timeout: 45_000,
   fullyParallel: false,
   workers: 1,

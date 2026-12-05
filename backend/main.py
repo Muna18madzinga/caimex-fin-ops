@@ -23,7 +23,7 @@ async def lifespan(_app: FastAPI):
 
     if os.getenv("CAIMEX_AUTO_INIT", "1") == "1":
         migrate()
-    if os.getenv("CAIMEX_SEED_DEMO", "1") == "1":
+    if os.getenv("CAIMEX_SEED_DEMO", "0") == "1":
         seed()
     yield
 

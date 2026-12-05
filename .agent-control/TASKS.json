@@ -1,0 +1,8 @@
+[
+  {"id":"DB-01","assigned":"Backend/data specialist","priority":"critical","dependencies":[],"files":"backend models, migration, seed","acceptance":"SQLite and PostgreSQL compatible, reproducible seed","status":"IN_PROGRESS"},
+  {"id":"API-01","assigned":"FastAPI specialist","priority":"critical","dependencies":["DB-01"],"files":"backend API","acceptance":"versioned working endpoints and tests","status":"IN_PROGRESS"},
+  {"id":"GOV-01","assigned":"Governance specialist","priority":"critical","dependencies":["DB-01"],"files":"backend/governance.py","acceptance":"authenticated, persistent, validated transitions and audit","status":"IN_PROGRESS"},
+  {"id":"UI-01","assigned":"React specialist","priority":"critical","dependencies":["API-01","GOV-01"],"files":"src","acceptance":"data from API, working journeys and explicit errors","status":"IN_PROGRESS"},
+  {"id":"OPS-01","assigned":"Release specialist","priority":"high","dependencies":["API-01","UI-01"],"files":"CI, Docker, docs","acceptance":"repeatable setup and checks","status":"IN_PROGRESS"},
+  {"id":"JUDGE-01","assigned":"Independent Chief Judge","priority":"critical","dependencies":["API-01","GOV-01","UI-01","OPS-01"],"files":"review only","acceptance":"all gates pass and score at least 95","status":"PENDING"}
+]

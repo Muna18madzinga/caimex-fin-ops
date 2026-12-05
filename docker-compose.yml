@@ -1,0 +1,50 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: caimex
+      POSTGRES_USER: caimex
+      POSTGRES_PASSWORD: ${CAIMEX_DB_PASSWORD:-local-demo-only}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U caimex"]
+      interval: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      CAIMEX_DATABASE_URL: postgresql+psycopg://caimex:${CAIMEX_DB_PASSWORD:-local-demo-only}@db:5432/caimex
+      CAIMEX_DEMO_TOKEN: ${CAIMEX_DEMO_TOKEN:-local-demo-token}
+      CAIMEX_SEED_DEMO: "1"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  node:
+    build:
+      context: .
+      dockerfile: node.Dockerfile
+    environment:
+      PORT: 8787
+      CAIMEX_BIND_HOST: 0.0.0.0
+      CAIMEX_DEMO_TOKEN: ${CAIMEX_DEMO_TOKEN:-local-demo-token}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+
+  web:
+    build:
+      context: .
+      dockerfile: frontend.Dockerfile
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      - backend
+      - node
+
+volumes:
+  db_data:
