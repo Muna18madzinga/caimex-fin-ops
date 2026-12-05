@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from .analytics import forecast, period_rows, totals
 from .auth import require_write_access
 from .database import get_db
+from .ingestion import router as ingestion_router
 from .investigation import investigate
 from .migrate import is_ready, migrate
 from .models import Investigation, Usage
@@ -30,6 +31,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="CAIMEX AI FinOps", version="1.0", lifespan=lifespan)
 API = "/api/v1"
 Db = Annotated[Session, Depends(get_db)]
+app.include_router(ingestion_router)
 
 
 def read_rows(db: Session) -> list[Usage]:
@@ -145,3 +147,4 @@ except ModuleNotFoundError as exc:
         raise
 else:
     app.include_router(governance_router)
+

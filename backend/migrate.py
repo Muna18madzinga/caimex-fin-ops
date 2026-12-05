@@ -1,15 +1,14 @@
+from importlib.util import find_spec
+
 from sqlalchemy import inspect
 
-from . import models
+from . import models  # noqa: F401
 from .database import Base, engine
 
 
 def migrate() -> None:
-    try:
+    if find_spec("backend.governance") is not None:
         from . import governance  # noqa: F401
-    except ImportError as exc:
-        if exc.name not in {"backend", "backend.governance"}:
-            raise
     Base.metadata.create_all(engine)
 
 
@@ -21,3 +20,4 @@ def is_ready() -> bool:
 if __name__ == "__main__":
     migrate()
     print("Database schema is ready")
+
