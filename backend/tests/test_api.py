@@ -37,17 +37,26 @@ def client(monkeypatch):
 def test_end_to_end_usage_and_investigation_persist(client):
     api, sessions = client
     telemetry = {
-        "id": "traffic-1", "date": "2026-11-27", "workloadId": load_fixture()["workloads"][0]["id"],
-        "model": "gpt-6.1-sol", "requests": 1, "tasks": 1,
-        "totalInputTokens": 1_000_000, "cachedInputTokens": 250_000,
-        "totalOutputTokens": 150_000, "reasoningTokens": 50_000,
+        "id": "traffic-1",
+        "date": "2026-11-27",
+        "workloadId": load_fixture()["workloads"][0]["id"],
+        "model": "gpt-6.1-sol",
+        "requests": 1,
+        "tasks": 1,
+        "totalInputTokens": 1_000_000,
+        "cachedInputTokens": 250_000,
+        "totalOutputTokens": 150_000,
+        "reasoningTokens": 50_000,
     }
-    setup = api.post("/api/v1/auth/bootstrap", json={
-        "bootstrap_token": "test-one-time-bootstrap-token-with-more-than-32-characters",
-        "organization": "Test Company",
-        "email": "admin@example.com",
-        "password": "a-long-test-password",
-    })
+    setup = api.post(
+        "/api/v1/auth/bootstrap",
+        json={
+            "bootstrap_token": "test-one-time-bootstrap-token-with-more-than-32-characters",
+            "organization": "Test Company",
+            "email": "admin@example.com",
+            "password": "a-long-test-password",
+        },
+    )
     assert setup.status_code == 201, setup.text
     token = {"Authorization": f"Bearer {setup.json()['access_token']}"}
     assert api.post("/api/v1/usage", json=telemetry).status_code == 401
@@ -68,8 +77,9 @@ def test_end_to_end_usage_and_investigation_persist(client):
     scenario = api.get("/api/v1/forecast?horizon=1", headers=token).json()
     assert scenario["forecasts"][0]["forecast"] == pytest.approx(3.025 * 31)
 
-    launched = api.post("/api/v1/investigations", headers=token,
-                        json={"month": "2026-11", "prompt": "What generated the spend?"})
+    launched = api.post(
+        "/api/v1/investigations", headers=token, json={"month": "2026-11", "prompt": "What generated the spend?"}
+    )
     assert launched.status_code == 201, launched.text
     investigation = launched.json()
     assert investigation["report"]["evidence"] == ["traffic-1"]

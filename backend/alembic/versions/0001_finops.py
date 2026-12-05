@@ -36,8 +36,7 @@ def upgrade():
         sa.Column("synthetic", sa.Boolean(), nullable=False),
         sa.CheckConstraint("requests >= tasks AND requests >= errors AND requests >= 0"),
         sa.CheckConstraint(
-            '"inputTokens" >= 0 AND "cachedInputTokens" >= 0 AND "outputTokens" >= 0 '
-            'AND "reasoningTokens" >= 0'
+            '"inputTokens" >= 0 AND "cachedInputTokens" >= 0 AND "outputTokens" >= 0 AND "reasoningTokens" >= 0'
         ),
     )
     for name in ("date", "month", "department", "provider", "model"):

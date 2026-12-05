@@ -22,8 +22,12 @@ def investigate(rows: list[Usage], month: str, prompt: str) -> Investigation:
     total, prior_total = totals(current)["cost"], totals(previous)["cost"]
     old, new = cost_by(previous, "workloadId"), cost_by(current, "workloadId")
     drivers = [
-        {"workloadId": key, "cost": new.get(key, 0), "priorCost": old.get(key, 0),
-         "delta": new.get(key, 0) - old.get(key, 0)}
+        {
+            "workloadId": key,
+            "cost": new.get(key, 0),
+            "priorCost": old.get(key, 0),
+            "delta": new.get(key, 0) - old.get(key, 0),
+        }
         for key in sorted(old.keys() | new.keys())
     ]
     drivers.sort(key=lambda driver: driver["delta"], reverse=True)
@@ -33,27 +37,46 @@ def investigate(rows: list[Usage], month: str, prompt: str) -> Investigation:
     anomalies = []
     for day, cost in sorted(cost_by(current, "date").items()):
         is_weekend = date.fromisoformat(day).weekday() >= 5
-        values = [amount for day_key, amount in daily.items()
-                  if baseline_from <= day_key < start.isoformat()
-                  and (date.fromisoformat(day_key).weekday() >= 5) == is_weekend]
+        values = [
+            amount
+            for day_key, amount in daily.items()
+            if baseline_from <= day_key < start.isoformat()
+            and (date.fromisoformat(day_key).weekday() >= 5) == is_weekend
+        ]
         if not values:
             continue
         average = fmean(values)
         upper = average + 3 * max(pstdev(values), average * 0.03)
         if cost > upper:
             anomalies.append({"date": day, "cost": cost, "expected": average, "upper": upper})
-    proposals = [proposal for proposal in load_fixture()["proposals"]
-                 if proposal["detectedOn"].startswith(month)
-                 and any(workload in new for workload in proposal["workloadIds"])]
+    proposals = [
+        proposal
+        for proposal in load_fixture()["proposals"]
+        if proposal["detectedOn"].startswith(month) and any(workload in new for workload in proposal["workloadIds"])
+    ]
     report = {
         "method": "Deterministic comparison using persisted usage",
-        "month": month, "prevMonth": prev_month, "total": total, "prevTotal": prior_total,
-        "change": total - prior_total, "changePct": (total - prior_total) / prior_total if prior_total else None,
-        "contributions": drivers, "anomalies": anomalies, "evidence": [row.id for row in current],
+        "month": month,
+        "prevMonth": prev_month,
+        "total": total,
+        "prevTotal": prior_total,
+        "change": total - prior_total,
+        "changePct": (total - prior_total) / prior_total if prior_total else None,
+        "contributions": drivers,
+        "anomalies": anomalies,
+        "evidence": [row.id for row in current],
         "forecasts": forecast([row for row in rows if row.month <= month], 1)["forecasts"],
         "proposalIds": [proposal["id"] for proposal in proposals],
-        "stages": ["usage_retrieved", "periods_compared", "drivers_ranked", "anomalies_checked",
-                   "demo_proposals_matched", "forecast_calculated", "report_persisted"],
+        "stages": [
+            "usage_retrieved",
+            "periods_compared",
+            "drivers_ranked",
+            "anomalies_checked",
+            "demo_proposals_matched",
+            "forecast_calculated",
+            "report_persisted",
+        ],
     }
-    return Investigation(id=str(uuid4()), month=month, prompt=prompt,
-                         created_at=datetime.now(UTC).isoformat(), report=report)
+    return Investigation(
+        id=str(uuid4()), month=month, prompt=prompt, created_at=datetime.now(UTC).isoformat(), report=report
+    )

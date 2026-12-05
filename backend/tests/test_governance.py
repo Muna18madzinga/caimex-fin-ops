@@ -15,12 +15,18 @@ def test_proposal_requires_auth_and_approval(tmp_path, monkeypatch):
     monkeypatch.setenv("AUTH_SIGNING_SECRET", "test-only-signing-secret-that-is-long-enough")
     monkeypatch.setenv("CAIMEX_BOOTSTRAP_TOKEN", "test-only-bootstrap-token-long-enough")
     engine = create_engine(f"sqlite:///{tmp_path / 'governance.db'}")
+
     @event.listens_for(engine, "connect")
     def enable_foreign_keys(connection, _record):
         connection.execute("PRAGMA foreign_keys=ON")
+
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
-    matching = [row for row in load_fixture()["usage"] if row["workloadId"] == "agt-support-triage" and row["date"] >= "2026-11-01"]
+    matching = [
+        row
+        for row in load_fixture()["usage"]
+        if row["workloadId"] == "agt-support-triage" and row["date"] >= "2026-11-01"
+    ]
     with sessions.begin() as session:
         session.add(Organization(id="demo", name="Nexus Demo"))
         session.add_all(Usage(**row, synthetic=True, organization_id="demo") for row in matching)
@@ -32,15 +38,30 @@ def test_proposal_requires_auth_and_approval(tmp_path, monkeypatch):
     app.dependency_overrides[get_db] = temporary_db
     try:
         client = TestClient(app)
-        admin_login = client.post("/api/v1/auth/bootstrap", json={
-            "bootstrap_token": "test-only-bootstrap-token-long-enough",
-            "organization": "Nexus Demo", "email": "admin@nexus.example", "password": "long-admin-password",
-        })
+        admin_login = client.post(
+            "/api/v1/auth/bootstrap",
+            json={
+                "bootstrap_token": "test-only-bootstrap-token-long-enough",
+                "organization": "Nexus Demo",
+                "email": "admin@nexus.example",
+                "password": "long-admin-password",
+            },
+        )
         admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
         with sessions.begin() as session:
-            session.add(User(id="executor", organization_id="demo", email="executor@nexus.example",
-                             password_hash=_password_hash("long-executor-password"), role="finops_manager", active=True))
-        executor_login = client.post("/api/v1/auth/login", json={"email": "executor@nexus.example", "password": "long-executor-password"})
+            session.add(
+                User(
+                    id="executor",
+                    organization_id="demo",
+                    email="executor@nexus.example",
+                    password_hash=_password_hash("long-executor-password"),
+                    role="finops_manager",
+                    active=True,
+                )
+            )
+        executor_login = client.post(
+            "/api/v1/auth/login", json={"email": "executor@nexus.example", "password": "long-executor-password"}
+        )
         executor_headers = {"Authorization": f"Bearer {executor_login.json()['access_token']}"}
         path = "/api/v1/governance/proposals/OPT-0012"
         assert client.post(f"{path}/approve", json={}).status_code == 401

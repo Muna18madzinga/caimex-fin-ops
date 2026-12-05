@@ -11,8 +11,7 @@ class Usage(Base):
     __table_args__ = (
         CheckConstraint("requests >= tasks AND requests >= errors AND requests >= 0"),
         CheckConstraint(
-            "\"inputTokens\" >= 0 AND \"cachedInputTokens\" >= 0 AND \"outputTokens\" >= 0 "
-            "AND \"reasoningTokens\" >= 0"
+            '"inputTokens" >= 0 AND "cachedInputTokens" >= 0 AND "outputTokens" >= 0 AND "reasoningTokens" >= 0'
         ),
         Index("usage_workload_date", "workloadId", "date"),
     )

@@ -25,10 +25,13 @@ def seed() -> int:
         insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
         for offset in range(0, len(rows), 100):
             batch = []
-            for row in rows[offset:offset + 100]:
+            for row in rows[offset : offset + 100]:
                 costs = price_tokens(
-                    row["model"], row["inputTokens"], row["cachedInputTokens"],
-                    row["outputTokens"], row["reasoningTokens"],
+                    row["model"],
+                    row["inputTokens"],
+                    row["cachedInputTokens"],
+                    row["outputTokens"],
+                    row["reasoningTokens"],
                 )
                 batch.append({**row, **costs, "synthetic": True})
             statement = insert(Usage).values(batch).on_conflict_do_nothing(index_elements=[Usage.id])

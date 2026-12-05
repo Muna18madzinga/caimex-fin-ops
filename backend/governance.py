@@ -77,7 +77,11 @@ def _proposal_ids() -> set[str]:
 
 def _state(db: Session, organization_id: str) -> dict:
     decisions = db.scalars(select(ProposalDecision).where(ProposalDecision.organization_id == organization_id)).all()
-    events = db.scalars(select(GovernanceEvent).where(GovernanceEvent.organization_id == organization_id).order_by(GovernanceEvent.at.desc())).all()
+    events = db.scalars(
+        select(GovernanceEvent)
+        .where(GovernanceEvent.organization_id == organization_id)
+        .order_by(GovernanceEvent.at.desc())
+    ).all()
     budgets = db.scalars(select(BudgetOverride).where(BudgetOverride.organization_id == organization_id)).all()
     return {
         "opp": {
@@ -131,7 +135,11 @@ def decide(
     dialect_insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
     db.execute(
         dialect_insert(ProposalDecision)
-        .values(proposal_id=_decision_key(user.organization_id, proposal_id), organization_id=user.organization_id, status="proposed")
+        .values(
+            proposal_id=_decision_key(user.organization_id, proposal_id),
+            organization_id=user.organization_id,
+            status="proposed",
+        )
         .on_conflict_do_nothing(index_elements=[ProposalDecision.proposal_id])
     )
     decision_id = _decision_key(user.organization_id, proposal_id)
@@ -155,9 +163,11 @@ def decide(
         changes["replay"] = calculated
     result = db.execute(
         update(ProposalDecision)
-        .where(ProposalDecision.proposal_id == decision_id,
-               ProposalDecision.organization_id == user.organization_id,
-               ProposalDecision.status == expected[action])
+        .where(
+            ProposalDecision.proposal_id == decision_id,
+            ProposalDecision.organization_id == user.organization_id,
+            ProposalDecision.status == expected[action],
+        )
         .values(**changes)
     )
     if result.rowcount != 1:
@@ -169,10 +179,18 @@ def decide(
             proposal_id=decision_id,
             organization_id=user.organization_id,
             at=at,
-            kind={"approve": "approval", "reject": "rejection", "execute": "execution", "verify": "verification"}[action],
+            kind={"approve": "approval", "reject": "rejection", "execute": "execution", "verify": "verification"}[
+                action
+            ],
             actor=actor,
             title=f"{action.capitalize()} {proposal_id}",
-            detail=("Sandbox only. No provider configuration changed." if action == "execute" else "Simulated replay calculated from persisted usage records." if action == "verify" else body.comment),
+            detail=(
+                "Sandbox only. No provider configuration changed."
+                if action == "execute"
+                else "Simulated replay calculated from persisted usage records."
+                if action == "verify"
+                else body.comment
+            ),
         )
     )
     db.commit()
@@ -181,7 +199,15 @@ def decide(
 
 @router.put("/budgets/{department}/{month}")
 def set_budget(department: str, month: str, body: BudgetInput, db: Db, user: BudgetEditor) -> dict:
-    if len(month) != 7 or month[4] != "-" or not month[:4].isascii() or not month[:4].isdigit() or not month[5:].isascii() or not month[5:].isdigit() or int(month[5:]) not in range(1, 13):
+    if (
+        len(month) != 7
+        or month[4] != "-"
+        or not month[:4].isascii()
+        or not month[:4].isdigit()
+        or not month[5:].isascii()
+        or not month[5:].isdigit()
+        or int(month[5:]) not in range(1, 13)
+    ):
         raise HTTPException(422, "Invalid month")
     departments = {workload["department"] for workload in load_fixture()["workloads"]}
     if department not in departments:
@@ -193,6 +219,16 @@ def set_budget(department: str, month: str, body: BudgetInput, db: Db, user: Bud
         .values(key=key, organization_id=user.organization_id, value=body.value)
         .on_conflict_do_update(index_elements=[BudgetOverride.key], set_={"value": body.value})
     )
-    db.add(GovernanceEvent(id=str(uuid4()), organization_id=user.organization_id, at=datetime.now(UTC), kind="budget", actor=user.email, title="Budget updated", detail=f"{department}:{month} set to USD {body.value:,.2f}"))
+    db.add(
+        GovernanceEvent(
+            id=str(uuid4()),
+            organization_id=user.organization_id,
+            at=datetime.now(UTC),
+            kind="budget",
+            actor=user.email,
+            title="Budget updated",
+            detail=f"{department}:{month} set to USD {body.value:,.2f}",
+        )
+    )
     db.commit()
     return _state(db, user.organization_id)

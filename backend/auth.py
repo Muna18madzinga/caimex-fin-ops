@@ -136,14 +136,19 @@ def _verify_password(password: str, encoded: str) -> bool:
 
 def issue_token(user: User) -> str:
     header = _b64(b'{"alg":"HS256","typ":"JWT"}')
-    claims = _b64(json.dumps({
-        "sub": user.id,
-        "org": user.organization_id,
-        "role": user.role,
-        "email": user.email,
-        "iat": int(time.time()),
-        "exp": int(time.time()) + 8 * 60 * 60,
-    }, separators=(",", ":")).encode())
+    claims = _b64(
+        json.dumps(
+            {
+                "sub": user.id,
+                "org": user.organization_id,
+                "role": user.role,
+                "email": user.email,
+                "iat": int(time.time()),
+                "exp": int(time.time()) + 8 * 60 * 60,
+            },
+            separators=(",", ":"),
+        ).encode()
+    )
     unsigned = f"{header}.{claims}"
     signature = _b64(hmac.new(_signing_secret(), unsigned.encode(), hashlib.sha256).digest())
     return f"{unsigned}.{signature}"
@@ -161,7 +166,9 @@ def decode_token(token: str) -> Principal:
         claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
         if int(claims["exp"]) <= int(time.time()) or claims["role"] not in ROLES:
             raise ValueError("expired or invalid role")
-        return Principal(user_id=claims["sub"], organization_id=claims["org"], role=claims["role"], email=claims["email"])
+        return Principal(
+            user_id=claims["sub"], organization_id=claims["org"], role=claims["role"], email=claims["email"]
+        )
     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
         raise HTTPException(401, "Invalid or expired bearer token") from exc
 
@@ -188,6 +195,7 @@ def require_roles(*roles: str):
         if user.role not in roles:
             raise HTTPException(403, "Your role cannot perform this action")
         return user
+
     return check
 
 
@@ -213,12 +221,23 @@ def bootstrap(body: BootstrapInput, db: Db) -> dict:
         raise HTTPException(409, "Initial administrator has already been created")
     org = db.get(Organization, "demo") or Organization(id=str(uuid4()), name=body.organization.strip())
     org.name = body.organization.strip()
-    user = User(id=str(uuid4()), organization_id=org.id, email=str(body.email).lower(),
-                password_hash=_password_hash(body.password), role="org_admin", active=True)
+    user = User(
+        id=str(uuid4()),
+        organization_id=org.id,
+        email=str(body.email).lower(),
+        password_hash=_password_hash(body.password),
+        role="org_admin",
+        active=True,
+    )
     db.add_all([org, user])
     db.commit()
-    return {"access_token": issue_token(user), "token_type": "bearer", "expires_in": 28800,
-            "organization_id": org.id, "role": user.role}
+    return {
+        "access_token": issue_token(user),
+        "token_type": "bearer",
+        "expires_in": 28800,
+        "organization_id": org.id,
+        "role": user.role,
+    }
 
 
 @router.post("/organizations", status_code=201)
@@ -234,12 +253,23 @@ def provision_organization(
     if db.scalar(select(User.id).where(User.email == email)):
         raise HTTPException(409, "An account with this email already exists")
     organization = Organization(id=str(uuid4()), name=body.organization.strip())
-    user = User(id=str(uuid4()), organization_id=organization.id, email=email,
-                password_hash=_password_hash(body.password), role="org_admin", active=True)
+    user = User(
+        id=str(uuid4()),
+        organization_id=organization.id,
+        email=email,
+        password_hash=_password_hash(body.password),
+        role="org_admin",
+        active=True,
+    )
     db.add_all([organization, user])
     db.commit()
-    return {"access_token": issue_token(user), "token_type": "bearer", "expires_in": 28800,
-            "organization_id": organization.id, "role": user.role}
+    return {
+        "access_token": issue_token(user),
+        "token_type": "bearer",
+        "expires_in": 28800,
+        "organization_id": organization.id,
+        "role": user.role,
+    }
 
 
 def _login_key(client_ip: str, email: str) -> str:
@@ -257,15 +287,22 @@ def _record_login_failure(db: Session, key: str, now: int) -> None:
     dialect_insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
     table = LoginThrottle.__table__
     expired = table.c.window_started <= now - _LOGIN_WINDOW_SECONDS
-    statement = dialect_insert(LoginThrottle).values(
-        key=key, window_started=now, failures=1, last_attempt=now,
-    ).on_conflict_do_update(
-        index_elements=[table.c.key],
-        set_={
-            "window_started": case((expired, now), else_=table.c.window_started),
-            "failures": case((expired, 1), else_=table.c.failures + 1),
-            "last_attempt": now,
-        },
+    statement = (
+        dialect_insert(LoginThrottle)
+        .values(
+            key=key,
+            window_started=now,
+            failures=1,
+            last_attempt=now,
+        )
+        .on_conflict_do_update(
+            index_elements=[table.c.key],
+            set_={
+                "window_started": case((expired, now), else_=table.c.window_started),
+                "failures": case((expired, 1), else_=table.c.failures + 1),
+                "last_attempt": now,
+            },
+        )
     )
     db.execute(statement)
     db.commit()
@@ -288,8 +325,13 @@ def login(body: LoginInput, request: Request, db: Db) -> dict:
         _record_login_failure(db, key, now)
         raise HTTPException(401, "Email or password is incorrect")
     _record_login_success(db, key, now)
-    return {"access_token": issue_token(user), "token_type": "bearer", "expires_in": 28800,
-            "organization_id": user.organization_id, "role": user.role}
+    return {
+        "access_token": issue_token(user),
+        "token_type": "bearer",
+        "expires_in": 28800,
+        "organization_id": user.organization_id,
+        "role": user.role,
+    }
 
 
 @router.post("/users", status_code=201)
@@ -297,23 +339,29 @@ def create_user(body: UserCreateInput, user: Annotated[Principal, Depends(requir
     email = str(body.email).lower()
     if db.scalar(select(User.id).where(User.email == email)):
         raise HTTPException(409, "An account with this email already exists")
-    created = User(id=str(uuid4()), organization_id=user.organization_id, email=email,
-                   password_hash=_password_hash(body.password), role=body.role, active=True)
+    created = User(
+        id=str(uuid4()),
+        organization_id=user.organization_id,
+        email=email,
+        password_hash=_password_hash(body.password),
+        role=body.role,
+        active=True,
+    )
     db.add(created)
     db.commit()
-    return {"id": created.id, "organization_id": created.organization_id, "email": created.email,
-            "role": created.role, "active": created.active}
+    return {
+        "id": created.id,
+        "organization_id": created.organization_id,
+        "email": created.email,
+        "role": created.role,
+        "active": created.active,
+    }
 
 
 @router.get("/users")
 def list_users(user: Annotated[Principal, Depends(require_roles("org_admin"))], db: Db) -> dict:
-    users = db.scalars(
-        select(User).where(User.organization_id == user.organization_id).order_by(User.email)
-    )
-    return {"items": [
-        {"id": row.id, "email": row.email, "role": row.role, "active": row.active}
-        for row in users
-    ]}
+    users = db.scalars(select(User).where(User.organization_id == user.organization_id).order_by(User.email))
+    return {"items": [{"id": row.id, "email": row.email, "role": row.role, "active": row.active} for row in users]}
 
 
 @router.get("/me")
@@ -326,18 +374,17 @@ ai_context_router = APIRouter(prefix="/api/v1", tags=["AI context"])
 
 @ai_context_router.get("/ai-context")
 def ai_context(user: CurrentUser, db: Db) -> dict:
-    rows = list(db.scalars(
-        select(Usage)
-        .where(Usage.organization_id == user.organization_id)
-        .order_by(Usage.date.desc(), Usage.id)
-        .limit(10_000)
-    ))
+    rows = list(
+        db.scalars(
+            select(Usage)
+            .where(Usage.organization_id == user.organization_id)
+            .order_by(Usage.date.desc(), Usage.id)
+            .limit(10_000)
+        )
+    )
     return {
         "summary": totals(rows),
-        "usage": [
-            {key: value for key, value in row.__dict__.items() if not key.startswith("_")}
-            for row in rows
-        ],
+        "usage": [{key: value for key, value in row.__dict__.items() if not key.startswith("_")} for row in rows],
         "catalog": {key: value for key, value in load_fixture().items() if key != "usage"},
         "synthetic": bool(rows) and all(row.synthetic for row in rows),
         "currency": "USD",

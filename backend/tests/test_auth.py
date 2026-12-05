@@ -24,58 +24,124 @@ def test_login_roles_and_organization_scoped_reads(monkeypatch):
     try:
         client = TestClient(app)
         assert client.get("/api/v1/summary").status_code == 401
-        initial = client.post("/api/v1/auth/bootstrap", json={
-            "bootstrap_token": "test-only-bootstrap-token-long-enough",
-            "organization": "Acme", "email": "admin@acme.example", "password": "a-safe-test-password",
-        })
+        initial = client.post(
+            "/api/v1/auth/bootstrap",
+            json={
+                "bootstrap_token": "test-only-bootstrap-token-long-enough",
+                "organization": "Acme",
+                "email": "admin@acme.example",
+                "password": "a-safe-test-password",
+            },
+        )
         assert initial.status_code == 201, initial.text
         bearer = {"Authorization": f"Bearer {initial.json()['access_token']}"}
         assert client.get("/api/v1/summary", headers=bearer).status_code == 200
-        assert client.post("/api/v1/auth/bootstrap", json={
-            "bootstrap_token": "test-only-bootstrap-token-long-enough",
-            "organization": "Other", "email": "other@other.example", "password": "a-safe-test-password",
-        }).status_code == 409
+        assert (
+            client.post(
+                "/api/v1/auth/bootstrap",
+                json={
+                    "bootstrap_token": "test-only-bootstrap-token-long-enough",
+                    "organization": "Other",
+                    "email": "other@other.example",
+                    "password": "a-safe-test-password",
+                },
+            ).status_code
+            == 409
+        )
 
-        provisioned = client.post("/api/v1/auth/organizations", json={
-            "organization": "Other", "email": "admin@other.example", "password": "another-safe-password",
-        })
+        provisioned = client.post(
+            "/api/v1/auth/organizations",
+            json={
+                "organization": "Other",
+                "email": "admin@other.example",
+                "password": "another-safe-password",
+            },
+        )
         assert provisioned.status_code == 401
-        provisioned = client.post("/api/v1/auth/organizations", headers={
-            "x-caimex-org-provisioning-token": "test-only-org-provisioning-token-long-enough",
-        }, json={
-            "organization": "Other", "email": "admin@other.example", "password": "another-safe-password",
-        })
+        provisioned = client.post(
+            "/api/v1/auth/organizations",
+            headers={
+                "x-caimex-org-provisioning-token": "test-only-org-provisioning-token-long-enough",
+            },
+            json={
+                "organization": "Other",
+                "email": "admin@other.example",
+                "password": "another-safe-password",
+            },
+        )
         assert provisioned.status_code == 201
         other_org_id = provisioned.json()["organization_id"]
         other_admin = {"Authorization": f"Bearer {provisioned.json()['access_token']}"}
-        created_auditor = client.post("/api/v1/auth/users", headers=other_admin, json={
-            "email": "auditor@other.example", "password": "another-safe-password", "role": "auditor",
-        })
+        created_auditor = client.post(
+            "/api/v1/auth/users",
+            headers=other_admin,
+            json={
+                "email": "auditor@other.example",
+                "password": "another-safe-password",
+                "role": "auditor",
+            },
+        )
         assert created_auditor.status_code == 201
         assert created_auditor.json()["active"] is True
         managed_users = client.get("/api/v1/auth/users", headers=other_admin)
         assert managed_users.status_code == 200
-        assert {item["email"] for item in managed_users.json()["items"]} == {"admin@other.example", "auditor@other.example"}
-        auditor_login = client.post("/api/v1/auth/login", json={
-            "email": "auditor@other.example", "password": "another-safe-password",
-        })
+        assert {item["email"] for item in managed_users.json()["items"]} == {
+            "admin@other.example",
+            "auditor@other.example",
+        }
+        auditor_login = client.post(
+            "/api/v1/auth/login",
+            json={
+                "email": "auditor@other.example",
+                "password": "another-safe-password",
+            },
+        )
         other = {"Authorization": f"Bearer {auditor_login.json()['access_token']}"}
         assert client.get("/api/v1/auth/users", headers=other).status_code == 403
         with sessions.begin() as db:
-            db.add(Usage(id="other-row", organization_id=other_org_id, date="2026-11-01", month="2026-11",
-                         workloadId="agt-support-triage", department="support", project="demo", provider="openai",
-                         model="gpt-6.1-sol", requests=1, inputTokens=1, cachedInputTokens=0, outputTokens=1,
-                         reasoningTokens=0, costInput=0, costCached=0, costOutput=0, costReasoning=0, cost=0,
-                         tasks=1, errors=0, p50LatencyMs=1, synthetic=False))
+            db.add(
+                Usage(
+                    id="other-row",
+                    organization_id=other_org_id,
+                    date="2026-11-01",
+                    month="2026-11",
+                    workloadId="agt-support-triage",
+                    department="support",
+                    project="demo",
+                    provider="openai",
+                    model="gpt-6.1-sol",
+                    requests=1,
+                    inputTokens=1,
+                    cachedInputTokens=0,
+                    outputTokens=1,
+                    reasoningTokens=0,
+                    costInput=0,
+                    costCached=0,
+                    costOutput=0,
+                    costReasoning=0,
+                    cost=0,
+                    tasks=1,
+                    errors=0,
+                    p50LatencyMs=1,
+                    synthetic=False,
+                )
+            )
         telemetry = {
-            "id": "unauthorized-row", "date": "2026-11-02", "workloadId": "agt-support-triage",
-            "model": "gpt-6.1-sol", "requests": 1, "totalInputTokens": 1, "totalOutputTokens": 1,
+            "id": "unauthorized-row",
+            "date": "2026-11-02",
+            "workloadId": "agt-support-triage",
+            "model": "gpt-6.1-sol",
+            "requests": 1,
+            "totalInputTokens": 1,
+            "totalOutputTokens": 1,
         }
         assert client.post("/api/v1/usage", json=telemetry, headers=other).status_code == 403
         result = client.get("/api/v1/usage", headers=bearer).json()
         assert all(row["organization_id"] != "other" for row in result["items"])
         assert all(row["id"] != "other-row" for row in result["items"])
-        decision = client.post("/api/v1/governance/proposals/OPT-0012/approve", headers=bearer, json={"comment": "Tenant one"})
+        decision = client.post(
+            "/api/v1/governance/proposals/OPT-0012/approve", headers=bearer, json={"comment": "Tenant one"}
+        )
         assert decision.status_code == 200
         assert decision.json()["opp"]["OPT-0012"]["status"] == "approved"
         assert client.get("/api/v1/governance/state", headers=other).json()["opp"] == {}
@@ -102,16 +168,29 @@ def test_login_lockout_expires_after_fifteen_minutes(monkeypatch):
     monkeypatch.setattr(auth.time, "time", lambda: now[0])
     try:
         client = TestClient(app)
-        created = client.post("/api/v1/auth/organizations", headers={
-            "x-caimex-org-provisioning-token": "test-only-org-provisioning-token-long-enough",
-        }, json={"organization": "Lockout", "email": "lockout@example.org", "password": "correct-password-value"})
+        created = client.post(
+            "/api/v1/auth/organizations",
+            headers={
+                "x-caimex-org-provisioning-token": "test-only-org-provisioning-token-long-enough",
+            },
+            json={"organization": "Lockout", "email": "lockout@example.org", "password": "correct-password-value"},
+        )
         assert created.status_code == 201
         for _ in range(5):
-            assert client.post("/api/v1/auth/login", json={"email": "lockout@example.org", "password": "wrong-password"}).status_code == 401
-        blocked = client.post("/api/v1/auth/login", json={"email": "lockout@example.org", "password": "correct-password-value"})
+            assert (
+                client.post(
+                    "/api/v1/auth/login", json={"email": "lockout@example.org", "password": "wrong-password"}
+                ).status_code
+                == 401
+            )
+        blocked = client.post(
+            "/api/v1/auth/login", json={"email": "lockout@example.org", "password": "correct-password-value"}
+        )
         assert blocked.status_code == 429
         now[0] += 15 * 60
-        allowed = client.post("/api/v1/auth/login", json={"email": "lockout@example.org", "password": "correct-password-value"})
+        allowed = client.post(
+            "/api/v1/auth/login", json={"email": "lockout@example.org", "password": "correct-password-value"}
+        )
         assert allowed.status_code == 200
     finally:
         app.dependency_overrides.clear()

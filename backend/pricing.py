@@ -31,9 +31,15 @@ def projected_cost(row: Usage, policy: dict) -> Decimal:
         return row.cost / 2
     if kind == "split":
         share = Decimal(str(policy["tokenShare"]))
-        moved = [scaled(tokens, share) for tokens in (
-            row.inputTokens, row.cachedInputTokens, row.outputTokens, row.reasoningTokens,
-        )]
+        moved = [
+            scaled(tokens, share)
+            for tokens in (
+                row.inputTokens,
+                row.cachedInputTokens,
+                row.outputTokens,
+                row.reasoningTokens,
+            )
+        ]
         return row.cost * (1 - share) + price_tokens(policy["model"], *moved)["cost"]
     all_input = row.inputTokens + row.cachedInputTokens
     cached = scaled(all_input, Decimal(str(policy["cacheShare"])))
@@ -56,17 +62,26 @@ def scaled(amount: int, share: Decimal) -> int:
 def replay(db: Session, proposal: dict) -> dict | None:
     fixture = load_fixture()["replays"][proposal["id"]]
     start, end = fixture["from"], fixture["to"]
-    rows = list(db.scalars(select(Usage).where(
-        Usage.date.between(start, end), Usage.workloadId.in_(proposal["workloadIds"]),
-    )))
+    rows = list(
+        db.scalars(
+            select(Usage).where(
+                Usage.date.between(start, end),
+                Usage.workloadId.in_(proposal["workloadIds"]),
+            )
+        )
+    )
     if not rows:
         return None
     actual = sum(row.cost for row in rows)
     projected = sum(projected_cost(row, proposal["policy"]) for row in rows)
     savings = actual - projected
     return {
-        "from": start, "to": end, "days": (date.fromisoformat(end) - date.fromisoformat(start)).days + 1,
+        "from": start,
+        "to": end,
+        "days": (date.fromisoformat(end) - date.fromisoformat(start)).days + 1,
         "requests": sum(row.requests for row in rows),
-        "actualCost": float(actual), "replayedCost": float(projected),
-        "savings": float(savings), "savingsPct": float(savings / actual) if actual else 0,
+        "actualCost": float(actual),
+        "replayedCost": float(projected),
+        "savings": float(savings),
+        "savingsPct": float(savings / actual) if actual else 0,
     }

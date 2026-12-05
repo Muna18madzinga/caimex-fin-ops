@@ -55,16 +55,25 @@ def build_usage(body: UsageSubmission) -> dict:
     amounts = price_tokens(body.model, uncached, body.cachedInputTokens, output, body.reasoningTokens)
     details = body.model_dump(exclude={"date", "totalInputTokens", "totalOutputTokens"})
     return {
-        **details, **amounts, "date": body.date.isoformat(), "month": body.date.strftime("%Y-%m"),
-        "department": workload["department"], "project": workload["project"],
-        "provider": model["provider"], "inputTokens": uncached, "outputTokens": output,
+        **details,
+        **amounts,
+        "date": body.date.isoformat(),
+        "month": body.date.strftime("%Y-%m"),
+        "department": workload["department"],
+        "project": workload["project"],
+        "provider": model["provider"],
+        "inputTokens": uncached,
+        "outputTokens": output,
         "synthetic": False,
     }
 
 
 @router.post("/usage", status_code=201)
-def ingest_usage(body: UsageSubmission, db: Annotated[Session, Depends(get_db)],
-                 user: Annotated[Principal, Depends(require_roles("org_admin", "ai_engineer"))]) -> dict:
+def ingest_usage(
+    body: UsageSubmission,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[Principal, Depends(require_roles("org_admin", "ai_engineer"))],
+) -> dict:
     values = build_usage(body)
     values["organization_id"] = user.organization_id
     dialect = db.get_bind().dialect.name

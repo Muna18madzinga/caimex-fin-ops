@@ -20,8 +20,14 @@ def test_prices_partitioned_tokens_without_double_billing():
 def test_cached_cannot_exceed_total_input():
     with pytest.raises(ValidationError, match="cachedInputTokens cannot exceed totalInputTokens"):
         UsageSubmission(
-            id="test", date="2026-11-30", model="gpt-6.1-sol", workloadId="test",
-            requests=1, totalInputTokens=25, cachedInputTokens=26, totalOutputTokens=4,
+            id="test",
+            date="2026-11-30",
+            model="gpt-6.1-sol",
+            workloadId="test",
+            requests=1,
+            totalInputTokens=25,
+            cachedInputTokens=26,
+            totalOutputTokens=4,
         )
 
 
@@ -31,6 +37,7 @@ def test_fixture_proposals_have_a_replay_window():
     assert fixture["usage"]
     assert len({row["id"] for row in fixture["usage"]}) == len(fixture["usage"])
     assert all(proposal["id"] in fixture["replays"] for proposal in fixture["proposals"])
+
 
 def test_twelve_month_summary_is_bounded():
     from types import SimpleNamespace
@@ -50,10 +57,22 @@ def test_investigation_reports_workloads_missing_from_current_period():
     from backend.investigation import investigate
 
     costs = {field: Decimal(0) for field in TOTAL_FIELDS}
-    prior = SimpleNamespace(**{**costs, "cost": Decimal(12)}, id="prior",
-                            month="2026-10", date="2026-10-31", department="engineering", workloadId="ended")
-    current = SimpleNamespace(**{**costs, "cost": Decimal(4)}, id="now",
-                              month="2026-11", date="2026-11-01", department="engineering", workloadId="started")
+    prior = SimpleNamespace(
+        **{**costs, "cost": Decimal(12)},
+        id="prior",
+        month="2026-10",
+        date="2026-10-31",
+        department="engineering",
+        workloadId="ended",
+    )
+    current = SimpleNamespace(
+        **{**costs, "cost": Decimal(4)},
+        id="now",
+        month="2026-11",
+        date="2026-11-01",
+        department="engineering",
+        workloadId="started",
+    )
     report = investigate([prior, current], "2026-11", "Investigate").report
     assert report["change"] == -8
     assert {row["workloadId"]: row["delta"] for row in report["contributions"]} == {"started": 4, "ended": -12}

@@ -6,17 +6,19 @@ from .models import Usage
 
 COST_FIELDS = ("cost", "costInput", "costCached", "costOutput", "costReasoning")
 TOTAL_FIELDS = COST_FIELDS + (
-    "requests", "inputTokens", "cachedInputTokens", "outputTokens", "reasoningTokens",
-    "tasks", "errors",
+    "requests",
+    "inputTokens",
+    "cachedInputTokens",
+    "outputTokens",
+    "reasoningTokens",
+    "tasks",
+    "errors",
 )
 
 
 def totals(rows: list[Usage]) -> dict:
     result = {field: sum(getattr(row, field) for row in rows) for field in TOTAL_FIELDS}
-    return {
-        field: float(value) if field in COST_FIELDS else value
-        for field, value in result.items()
-    }
+    return {field: float(value) if field in COST_FIELDS else value for field, value in result.items()}
 
 
 def month_shift(month: str, n: int) -> str:
@@ -60,8 +62,7 @@ def forecast(rows: list[Usage], horizon: int = 4, adoption: float = 0) -> dict:
         month = month_shift(last.isoformat()[:7], offset)
         days = (date.fromisoformat(month_shift(month, 1) + "-01") - date.fromisoformat(month + "-01")).days
         departments = {
-            name: float(value / window_days * days) * (1 + adoption) ** offset
-            for name, value in by_department.items()
+            name: float(value / window_days * days) * (1 + adoption) ** offset for name, value in by_department.items()
         }
         points.append({"month": month, "forecast": sum(departments.values()), "departments": departments})
     return {
@@ -70,21 +71,27 @@ def forecast(rows: list[Usage], horizon: int = 4, adoption: float = 0) -> dict:
         "method": f"{window_days}-day cost run rate with monthly scenario growth",
     }
 
+
 def roi(rows: list[Usage], metadata: dict) -> dict:
     workloads = {entry["id"]: entry for entry in metadata["workloads"]}
     departments = {entry["id"]: entry for entry in metadata["departments"]}
-    groups: dict[str, dict] = defaultdict(lambda: {
-        "modelCost": Decimal(0), "platformCost": Decimal(0), "tasks": 0,
-        "acceptedTasks": 0.0, "hoursSaved": 0.0, "value": 0.0,
-    })
+    groups: dict[str, dict] = defaultdict(
+        lambda: {
+            "modelCost": Decimal(0),
+            "platformCost": Decimal(0),
+            "tasks": 0,
+            "acceptedTasks": 0.0,
+            "hoursSaved": 0.0,
+            "value": 0.0,
+        }
+    )
     for row in rows:
         workload = workloads[row.workloadId]
         department = departments[row.department]
         assumption = metadata["valueRealisation"]
         accepted = row.tasks * workload["firstPassAcceptance"]
         hours = accepted * workload["minutesSavedPerTask"] * assumption / 60
-        days = (date.fromisoformat(month_shift(row.month, 1) + "-01") -
-                date.fromisoformat(row.month + "-01")).days
+        days = (date.fromisoformat(month_shift(row.month, 1) + "-01") - date.fromisoformat(row.month + "-01")).days
         for key in (row.department, "organisation"):
             group = groups[key]
             group["modelCost"] += row.cost
@@ -97,8 +104,11 @@ def roi(rows: list[Usage], metadata: dict) -> dict:
     def calculate(group: dict) -> dict:
         operating = float(group["modelCost"] + group["platformCost"])
         return {
-            **group, "modelCost": float(group["modelCost"]), "platformCost": float(group["platformCost"]),
-            "operatingCost": operating, "netValue": group["value"] - operating,
+            **group,
+            "modelCost": float(group["modelCost"]),
+            "platformCost": float(group["platformCost"]),
+            "operatingCost": operating,
+            "netValue": group["value"] - operating,
             "roi": group["value"] / operating if operating else None,
             "costPerTask": operating / group["tasks"] if group["tasks"] else None,
         }
@@ -107,7 +117,9 @@ def roi(rows: list[Usage], metadata: dict) -> dict:
     return {
         "organisation": organisation,
         "departments": [{"department": key, **calculate(group)} for key, group in sorted(groups.items())],
-        "assumptions": {"labourRates": {key: value["loadedHourlyRate"] for key, value in departments.items()},
-                        "valueRealisation": metadata["valueRealisation"]},
+        "assumptions": {
+            "labourRates": {key: value["loadedHourlyRate"] for key, value in departments.items()},
+            "valueRealisation": metadata["valueRealisation"],
+        },
         "benefits": "estimated",
     }
