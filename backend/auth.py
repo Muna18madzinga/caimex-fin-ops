@@ -9,10 +9,11 @@ import json
 import os
 import secrets
 import time
+from threading import Lock
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import ForeignKey, String, UniqueConstraint, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
@@ -64,6 +65,12 @@ class LoginInput(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class OrganizationProvisionInput(BaseModel):
+    organization: str = Field(min_length=2, max_length=160)
+    email: EmailStr
+    password: str = Field(min_length=12, max_length=256)
+
+
 class UserCreateInput(BaseModel):
     email: EmailStr
     password: str = Field(min_length=12, max_length=256)
@@ -72,6 +79,12 @@ class UserCreateInput(BaseModel):
 
 router = APIRouter(prefix="/api/v1/auth", tags=["authentication"])
 Db = Annotated[Session, Depends(get_db)]
+_LOGIN_WINDOW_SECONDS = 15 * 60
+_LOGIN_MAX_FAILURES = 5
+_LOGIN_KEY_LIMIT = 10_000
+_login_failures: dict[str, list[float]] = {}
+_login_inflight: dict[str, int] = {}
+_login_lock = Lock()
 
 
 def _b64(data: bytes) -> str:
@@ -89,6 +102,9 @@ def _password_hash(password: str) -> str:
     salt = secrets.token_bytes(16)
     derived = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
     return f"scrypt${_b64(salt)}${_b64(derived)}"
+
+
+_dummy_password_hash = _password_hash("not-a-real-user-password-value")
 
 
 def _verify_password(password: str, encoded: str) -> bool:
@@ -187,11 +203,80 @@ def bootstrap(body: BootstrapInput, db: Db) -> dict:
             "organization_id": org.id, "role": user.role}
 
 
+@router.post("/organizations", status_code=201)
+def provision_organization(
+    body: OrganizationProvisionInput,
+    db: Db,
+    provisioning_token: Annotated[str, Header(alias="x-caimex-org-provisioning-token")] = "",
+) -> dict:
+    configured = os.getenv("CAIMEX_ORG_PROVISIONING_TOKEN", "")
+    if len(configured) < 32 or not secrets.compare_digest(configured.encode(), provisioning_token.encode()):
+        raise HTTPException(401, "A valid organisation provisioning token is required")
+    email = str(body.email).lower()
+    if db.scalar(select(User.id).where(User.email == email)):
+        raise HTTPException(409, "An account with this email already exists")
+    organization = Organization(id=str(uuid4()), name=body.organization.strip())
+    user = User(id=str(uuid4()), organization_id=organization.id, email=email,
+                password_hash=_password_hash(body.password), role="org_admin", active=True)
+    db.add_all([organization, user])
+    db.commit()
+    return {"access_token": issue_token(user), "token_type": "bearer", "expires_in": 28800,
+            "organization_id": organization.id, "role": user.role}
+
+
+def _login_key(client_ip: str, email: str) -> str:
+    return hashlib.sha256(f"{client_ip}\0{email}".encode()).hexdigest()
+
+
+def _prune_login_failures(now: float) -> None:
+    expired = [key for key, attempts in _login_failures.items()
+               if not attempts or now - attempts[-1] >= _LOGIN_WINDOW_SECONDS]
+    for key in expired:
+        _login_failures.pop(key, None)
+
+
+def _check_login_allowed(key: str, now: float) -> None:
+    with _login_lock:
+        _prune_login_failures(now)
+        if len(_login_failures.get(key, [])) + _login_inflight.get(key, 0) >= _LOGIN_MAX_FAILURES:
+            raise HTTPException(429, "Too many failed sign-in attempts. Try again in 15 minutes.")
+        _login_inflight[key] = _login_inflight.get(key, 0) + 1
+
+
+def _record_login_failure(key: str, now: float) -> None:
+    with _login_lock:
+        remaining = _login_inflight.get(key, 1) - 1
+        if remaining:
+            _login_inflight[key] = remaining
+        else:
+            _login_inflight.pop(key, None)
+        _prune_login_failures(now)
+        if key not in _login_failures and len(_login_failures) >= _LOGIN_KEY_LIMIT:
+            _login_failures.pop(next(iter(_login_failures)))
+        _login_failures.setdefault(key, []).append(now)
+
+
+def _record_login_success(key: str) -> None:
+    with _login_lock:
+        _login_failures.pop(key, None)
+        remaining = _login_inflight.get(key, 1) - 1
+        if remaining:
+            _login_inflight[key] = remaining
+        else:
+            _login_inflight.pop(key, None)
+
+
 @router.post("/login")
-def login(body: LoginInput, db: Db) -> dict:
+def login(body: LoginInput, request: Request, db: Db) -> dict:
+    now = time.monotonic()
+    key = _login_key(request.client.host if request.client else "unknown", str(body.email).lower())
+    _check_login_allowed(key, now)
     user = db.scalar(select(User).where(User.email == str(body.email).lower(), User.active.is_(True)))
-    if not user or not _verify_password(body.password, user.password_hash):
+    password_ok = _verify_password(body.password, user.password_hash if user else _dummy_password_hash)
+    if not user or not password_ok:
+        _record_login_failure(key, now)
         raise HTTPException(401, "Email or password is incorrect")
+    _record_login_success(key)
     return {"access_token": issue_token(user), "token_type": "bearer", "expires_in": 28800,
             "organization_id": user.organization_id, "role": user.role}
 

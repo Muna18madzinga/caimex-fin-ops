@@ -3,7 +3,6 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from backend.auth import Organization, User, _password_hash
 from backend.database import Base, get_db
 from backend.main import app
 from backend.models import Usage
@@ -12,6 +11,7 @@ from backend.models import Usage
 def test_login_roles_and_organization_scoped_reads(monkeypatch):
     monkeypatch.setenv("AUTH_SIGNING_SECRET", "test-only-signing-secret-that-is-long-enough")
     monkeypatch.setenv("CAIMEX_BOOTSTRAP_TOKEN", "test-only-bootstrap-token-long-enough")
+    monkeypatch.setenv("CAIMEX_ORG_PROVISIONING_TOKEN", "test-only-org-provisioning-token-long-enough")
     engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     sessions = sessionmaker(engine)
@@ -36,22 +36,82 @@ def test_login_roles_and_organization_scoped_reads(monkeypatch):
             "organization": "Other", "email": "other@other.example", "password": "a-safe-test-password",
         }).status_code == 409
 
+        provisioned = client.post("/api/v1/auth/organizations", json={
+            "organization": "Other", "email": "admin@other.example", "password": "another-safe-password",
+        })
+        assert provisioned.status_code == 401
+        provisioned = client.post("/api/v1/auth/organizations", headers={
+            "x-caimex-org-provisioning-token": "test-only-org-provisioning-token-long-enough",
+        }, json={
+            "organization": "Other", "email": "admin@other.example", "password": "another-safe-password",
+        })
+        assert provisioned.status_code == 201
+        other_org_id = provisioned.json()["organization_id"]
+        other_admin = {"Authorization": f"Bearer {provisioned.json()['access_token']}"}
+        created_auditor = client.post("/api/v1/auth/users", headers=other_admin, json={
+            "email": "auditor@other.example", "password": "another-safe-password", "role": "auditor",
+        })
+        assert created_auditor.status_code == 201
+        auditor_login = client.post("/api/v1/auth/login", json={
+            "email": "auditor@other.example", "password": "another-safe-password",
+        })
+        other = {"Authorization": f"Bearer {auditor_login.json()['access_token']}"}
         with sessions.begin() as db:
-            org = Organization(id="other", name="Other")
-            user = User(id="auditor", organization_id="other", email="auditor@other.example",
-                        password_hash=_password_hash("another-safe-password"), role="auditor", active=True)
-            db.add_all([org, user])
-            db.add(Usage(id="other-row", organization_id="other", date="2026-11-01", month="2026-11",
+            db.add(Usage(id="other-row", organization_id=other_org_id, date="2026-11-01", month="2026-11",
                          workloadId="agt-support-triage", department="support", project="demo", provider="openai",
                          model="gpt-6.1-sol", requests=1, inputTokens=1, cachedInputTokens=0, outputTokens=1,
                          reasoningTokens=0, costInput=0, costCached=0, costOutput=0, costReasoning=0, cost=0,
                          tasks=1, errors=0, p50LatencyMs=1, synthetic=False))
-        login = client.post("/api/v1/auth/login", json={"email": "auditor@other.example", "password": "another-safe-password"})
-        assert login.status_code == 200
-        other = {"Authorization": f"Bearer {login.json()['access_token']}"}
-        assert client.post("/api/v1/usage", json={}, headers=other).status_code == 403
+        telemetry = {
+            "id": "unauthorized-row", "date": "2026-11-02", "workloadId": "agt-support-triage",
+            "model": "gpt-6.1-sol", "requests": 1, "totalInputTokens": 1, "totalOutputTokens": 1,
+        }
+        assert client.post("/api/v1/usage", json=telemetry, headers=other).status_code == 403
         result = client.get("/api/v1/usage", headers=bearer).json()
         assert all(row["organization_id"] != "other" for row in result["items"])
+        assert all(row["id"] != "other-row" for row in result["items"])
+        decision = client.post("/api/v1/governance/proposals/OPT-0012/approve", headers=bearer, json={"comment": "Tenant one"})
+        assert decision.status_code == 200
+        assert decision.json()["opp"]["OPT-0012"]["status"] == "approved"
+        assert client.get("/api/v1/governance/state", headers=other).json()["opp"] == {}
     finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
+
+
+def test_login_lockout_expires_after_fifteen_minutes(monkeypatch):
+    from backend import auth
+
+    monkeypatch.setenv("AUTH_SIGNING_SECRET", "test-only-signing-secret-that-is-long-enough")
+    monkeypatch.setenv("CAIMEX_ORG_PROVISIONING_TOKEN", "test-only-org-provisioning-token-long-enough")
+    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(engine)
+
+    def override_db():
+        with sessions() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_db
+    auth._login_failures.clear()
+    auth._login_inflight.clear()
+    now = [1000.0]
+    monkeypatch.setattr(auth.time, "monotonic", lambda: now[0])
+    try:
+        client = TestClient(app)
+        created = client.post("/api/v1/auth/organizations", headers={
+            "x-caimex-org-provisioning-token": "test-only-org-provisioning-token-long-enough",
+        }, json={"organization": "Lockout", "email": "lockout@example.org", "password": "correct-password-value"})
+        assert created.status_code == 201
+        for _ in range(5):
+            assert client.post("/api/v1/auth/login", json={"email": "lockout@example.org", "password": "wrong-password"}).status_code == 401
+        blocked = client.post("/api/v1/auth/login", json={"email": "lockout@example.org", "password": "correct-password-value"})
+        assert blocked.status_code == 429
+        now[0] += 15 * 60
+        allowed = client.post("/api/v1/auth/login", json={"email": "lockout@example.org", "password": "correct-password-value"})
+        assert allowed.status_code == 200
+    finally:
+        auth._login_failures.clear()
+        auth._login_inflight.clear()
         app.dependency_overrides.clear()
         engine.dispose()
