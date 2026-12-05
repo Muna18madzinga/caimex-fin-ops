@@ -27,7 +27,7 @@ The static dashboard journey covers module navigation, reconciled overview total
 
 `.github/workflows/ci.yml` runs frontend type checking, lint, unit tests, production build, and the static browser suite. It also runs database migrations and seeding, backend tests, Python compilation and Ruff. `.github/workflows/connected.yml` runs the authenticated browser suite with isolated test credentials.
 
-The workflows are present in the local integration branch. The GitHub push credential previously rejected workflow-file writes because it lacks the required `workflow` permission, so remote Actions execution has not been verified from this environment.
+Both workflows are installed on the GitHub feature branch `codex/enterprise-ready`. Hosted runs completed successfully: **Verify CAIMEX** runs 1 and 2 passed, and **Connected enterprise browser test** run 1 passed. The backend, frontend, static browser, and authenticated browser jobs all reported success.
 
 ## Limits of this verification
 
