@@ -2,7 +2,7 @@
 
 The checked-in Nexus Enterprises dataset is synthetic. Its prices and evaluation scores are demonstration inputs. The backend stores usage, investigations, governance decisions, budgets and audit events. Node handles optional provider chat. Sandbox execution writes only CAIMEX records.
 
-This is a single-organisation demo. Reads are open within the demo service and writes use one shared token. It does not provide individual sign-in, role-based access or tenant isolation.
+The service supports user accounts, organisation-scoped ledger records, signed bearer sessions and five roles. The initial tenant is provisioned once with a setup token. Organisation administrators can create users and assign roles in **Settings & integrations**. Sandbox execution does not alter provider settings.
 
 ## Python and Node development
 
@@ -28,7 +28,7 @@ npm ci
 npm run dev
 ```
 
-Set `CAIMEX_DEMO_TOKEN` to a locally generated secret before using write actions. The UI will ask for the token. API documentation is at `/docs` on the Python service. Optional provider chat requires one provider key and the same demo token. Do not use customer data in the demo.
+Set `AUTH_SIGNING_SECRET`, `CAIMEX_BOOTSTRAP_TOKEN`, and `CAIMEX_ORG_PROVISIONING_TOKEN` to distinct random values of at least 32 characters in the backend environment. On first setup, choose **Set up a new organisation** and create the initial administrator using the one-time bootstrap token. Later sessions use email and password. Provision additional organisations through the protected `POST /api/v1/auth/organizations` endpoint with the provisioning token in `x-caimex-org-provisioning-token`. Optional provider chat requires a provider key and an authenticated session. API documentation is at `/docs` on the Python service. The included rate card and evaluation scores are still demonstration inputs.
 
 ## Containers
 
@@ -45,4 +45,4 @@ npm run build
 npm run e2e
 ```
 
-Python is the authority for persisted financial and approval data. The Node chat service uses read-only analytical tools over the synthetic fixture. Approval is required before sandbox execution. Sandbox verification is a reproducible simulated replay and is labelled as such.
+Python is the authority for persisted financial and approval data. Node chat reads the authenticated organisation ledger through the FastAPI context endpoint. Synthetic rows are marked as demonstration data. Approval is required before sandbox execution. Sandbox verification reprices persisted usage and remains a simulation rather than a live provider change.

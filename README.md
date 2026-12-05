@@ -126,7 +126,8 @@ Latest results: [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md). Playwright uses th
 - **Free-form agent chat** needs a provider API key on the server. The adapters are tested against mocked responses; they have not been exercised against live endpoints in this build.
 - **Evaluation scores** are demo values. Production would run the eval suites through the provider APIs before proposing a change.
 - **Historical prices** are not modelled: the current rate card prices the whole year.
-- **Persistence** of approvals and budgets uses the local SQLite or PostgreSQL database. Multi-user organisation isolation and role-based approval are not implemented, so this build is a shared-token demo and should not hold production financial data.
+- **Authentication** uses password login, signed bearer sessions, organisation scoping, separate approval and execution roles, persistent login throttling, and atomic first-admin setup.
+- **Infrastructure verification** covers SQLite in local tests. Docker and PostgreSQL are configured but were not available for runtime verification in this environment.
 - **Forecast range** is a planning heuristic (±7.5% widening to ±15%), not a statistical interval.
 - The JavaScript bundle is about 260 kB gzipped; route-level code splitting would reduce first load.
 

@@ -69,10 +69,9 @@ function ServiceGate({ children }: { children: ReactNode }) {
     <main className="mx-auto max-w-lg px-5 py-16">
       <Panel className="space-y-4 p-6">
         <Logo />
-        {failure?.attempt === attempt ? (
-          <>
+        <>
             <h1 className="text-lg font-semibold">Sign in to CAIMEX</h1>
-            <p role="alert" className="text-sm text-rose">{failure.message}</p>
+            {failure?.attempt === attempt && <p role="alert" className="text-sm text-rose">{failure.message}</p>}
             <form onSubmit={authenticate} className="space-y-3">
               {mode === 'bootstrap' && <label className="block text-sm text-muted">Organisation name<input required minLength={2} value={organization} onChange={(event) => setOrganization(event.target.value)} className="mt-1 w-full rounded-lg border border-line bg-ink-900 px-3 py-2 text-fg" /></label>}
               <label className="block text-sm text-muted">Email<input required type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1 w-full rounded-lg border border-line bg-ink-900 px-3 py-2 text-fg" /></label>
@@ -81,8 +80,7 @@ function ServiceGate({ children }: { children: ReactNode }) {
               <Button variant="primary" type="submit">{mode === 'login' ? 'Sign in' : 'Create organisation administrator'}</Button>
             </form>
             <button type="button" className="text-sm text-muted underline" onClick={() => { setFailure(undefined); setMode(mode === 'login' ? 'bootstrap' : 'login'); }}> {mode === 'login' ? 'Set up a new organisation' : 'Return to sign in'}</button>
-          </>
-        ) : <p role="status" className="text-sm text-muted">Connecting to CAIMEX…</p>}
+        </>
       </Panel>
     </main>
   );

@@ -56,6 +56,14 @@ class LoginThrottle(Base):
     last_attempt: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
 
 
+class BootstrapClaim(Base):
+    """Unique first-run marker so concurrent setup requests cannot race."""
+
+    __tablename__ = "bootstrap_claims"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+
 class Principal(BaseModel):
     user_id: str
     organization_id: str
@@ -197,6 +205,10 @@ def bootstrap(body: BootstrapInput, db: Db) -> dict:
     configured = os.getenv("CAIMEX_BOOTSTRAP_TOKEN", "")
     if len(configured) < 32 or not secrets.compare_digest(configured.encode(), body.bootstrap_token.encode()):
         raise HTTPException(401, "A valid one-time bootstrap token is required")
+    insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+    claimed = db.execute(insert(BootstrapClaim).values(id=1).on_conflict_do_nothing().returning(BootstrapClaim.id))
+    if claimed.scalar_one_or_none() is None:
+        raise HTTPException(409, "Initial administrator has already been created")
     if db.scalar(select(User.id).limit(1)):
         raise HTTPException(409, "Initial administrator has already been created")
     org = db.get(Organization, "demo") or Organization(id=str(uuid4()), name=body.organization.strip())
@@ -289,7 +301,19 @@ def create_user(body: UserCreateInput, user: Annotated[Principal, Depends(requir
                    password_hash=_password_hash(body.password), role=body.role, active=True)
     db.add(created)
     db.commit()
-    return {"id": created.id, "organization_id": created.organization_id, "email": created.email, "role": created.role}
+    return {"id": created.id, "organization_id": created.organization_id, "email": created.email,
+            "role": created.role, "active": created.active}
+
+
+@router.get("/users")
+def list_users(user: Annotated[Principal, Depends(require_roles("org_admin"))], db: Db) -> dict:
+    users = db.scalars(
+        select(User).where(User.organization_id == user.organization_id).order_by(User.email)
+    )
+    return {"items": [
+        {"id": row.id, "email": row.email, "role": row.role, "active": row.active}
+        for row in users
+    ]}
 
 
 @router.get("/me")

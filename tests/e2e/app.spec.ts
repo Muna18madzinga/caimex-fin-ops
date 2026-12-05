@@ -7,7 +7,21 @@ async function open(page: Page, route: string) {
     if (m.type() === 'error') errors.push(`${route}: ${m.text()}`);
   });
   page.on('pageerror', (e) => errors.push(`${route}: ${e.message}`));
-  await page.goto(`/#${route}`);
+  await page.goto('/');
+  const links: Record<string, string> = {
+    '/usage': 'Usage analytics',
+    '/agents': 'Agent intelligence',
+    '/investigation': 'Cost investigation',
+    '/optimisation': 'Optimisation centre',
+    '/forecast': 'Forecast & budgets',
+    '/roi': 'AI return on investment',
+    '/reports': 'Reports & audit',
+    '/settings': 'Settings & integrations',
+  };
+  const path = route.split('?')[0]!;
+  if (path !== '/') await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: links[path]! }).click();
+  const selectedOpportunity = new URLSearchParams(route.split('?')[1] ?? '').get('id');
+  if (selectedOpportunity) await page.getByRole('button').filter({ hasText: selectedOpportunity }).first().click();
 }
 
 test.beforeEach(async ({ page }) => {

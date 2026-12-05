@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 const setupToken = process.env.CAIMEX_BOOTSTRAP_TOKEN ?? '';
+const provisioningToken = process.env.CAIMEX_ORG_PROVISIONING_TOKEN ?? 'local-e2e-org-provision-token-at-least-32-chars';
 const admin = { organization: 'Nexus Browser Test', email: 'admin@nexus.example.com', password: 'CAIMEX-browser-password-2026' };
 
 async function signIn(page: import('@playwright/test').Page) {
@@ -44,16 +45,15 @@ test('investigation, approvals, audit, settings and mobile navigation work end t
     bootstrap_token: setupToken, organization: 'Second organisation', email: 'second@nexus.example.com', password: 'CAIMEX-second-password-2026',
   } })).status()).toBe(409);
 
-  for (const [email, role] of [['auditor@nexus.example.com', 'auditor'], ['manager@nexus.example.com', 'finops_manager']] as const) {
-    const created = await request.post('/api/v1/auth/users', {
-      data: { email, role, password: 'CAIMEX-role-password-2026' }, headers: adminHeaders,
-    });
-    expect(created.status()).toBe(201);
-  }
-  const auditorLogin = await request.post('/api/v1/auth/login', { data: { email: 'auditor@nexus.example.com', password: 'CAIMEX-role-password-2026' } });
-  const auditorHeaders = { Authorization: `Bearer ${(await auditorLogin.json()).access_token}` };
-  const auditorAction = await request.post('/api/v1/governance/proposals/OPT-0012/approve', { data: {}, headers: auditorHeaders });
-  expect(auditorAction.status()).toBe(403);
+  const otherTenant = await request.post('/api/v1/auth/organizations', {
+    data: { organization: 'Isolated Browser Tenant', email: 'isolated-admin@nexus.example.com', password: 'CAIMEX-isolated-password-2026' },
+    headers: { 'x-caimex-org-provisioning-token': provisioningToken },
+  });
+  expect(otherTenant.status()).toBe(201);
+  const isolatedSummary = await request.get('/api/v1/summary', {
+    headers: { Authorization: `Bearer ${(await otherTenant.json()).access_token}` },
+  });
+  expect((await isolatedSummary.json()).totals.cost).toBe(0);
 
   const summary = await request.get('/api/v1/summary', { headers: adminHeaders });
   expect((await summary.json()).totals.cost).toBeGreaterThan(0);
@@ -72,6 +72,22 @@ test('investigation, approvals, audit, settings and mobile navigation work end t
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings & integrations' }).click();
   await expect(page.getByRole('heading', { name: 'Settings & integrations' })).toBeVisible();
   await expect(page.locator('main')).toContainText('API connected');
+  for (const [email, role, label] of [
+    ['auditor@nexus.example.com', 'auditor', 'Read-only auditor'],
+    ['manager@nexus.example.com', 'finops_manager', 'FinOps manager'],
+  ] as const) {
+    await page.getByLabel('Email').fill(email);
+    await page.getByLabel('Initial password').fill('CAIMEX-role-password-2026');
+    await page.getByLabel('Role').selectOption(role);
+    await page.getByRole('button', { name: 'Create user' }).click();
+    await expect(page.getByRole('status')).toContainText(`${email} added as ${label}.`);
+    await expect(page.getByRole('row').filter({ hasText: email })).toContainText('Active');
+  }
+
+  const auditorLogin = await request.post('/api/v1/auth/login', { data: { email: 'auditor@nexus.example.com', password: 'CAIMEX-role-password-2026' } });
+  const auditorHeaders = { Authorization: `Bearer ${(await auditorLogin.json()).access_token}` };
+  const auditorAction = await request.post('/api/v1/governance/proposals/OPT-0012/approve', { data: {}, headers: auditorHeaders });
+  expect(auditorAction.status()).toBe(403);
 
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Optimisation centre' }).click();
   await page.getByRole('button').filter({ hasText: 'OPT-0012' }).first().click();

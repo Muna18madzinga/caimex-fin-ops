@@ -52,10 +52,15 @@ def test_login_roles_and_organization_scoped_reads(monkeypatch):
             "email": "auditor@other.example", "password": "another-safe-password", "role": "auditor",
         })
         assert created_auditor.status_code == 201
+        assert created_auditor.json()["active"] is True
+        managed_users = client.get("/api/v1/auth/users", headers=other_admin)
+        assert managed_users.status_code == 200
+        assert {item["email"] for item in managed_users.json()["items"]} == {"admin@other.example", "auditor@other.example"}
         auditor_login = client.post("/api/v1/auth/login", json={
             "email": "auditor@other.example", "password": "another-safe-password",
         })
         other = {"Authorization": f"Bearer {auditor_login.json()['access_token']}"}
+        assert client.get("/api/v1/auth/users", headers=other).status_code == 403
         with sessions.begin() as db:
             db.add(Usage(id="other-row", organization_id=other_org_id, date="2026-11-01", month="2026-11",
                          workloadId="agt-support-triage", department="support", project="demo", provider="openai",
@@ -135,5 +140,40 @@ def test_login_failure_counter_is_atomic_across_sessions(tmp_path):
             assert row is not None
             assert row.failures == 24
             assert row.window_started == 2000
+    finally:
+        engine.dispose()
+
+
+def test_bootstrap_claim_allows_only_one_concurrent_initial_admin(monkeypatch, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fastapi import HTTPException
+
+    from backend.auth import BootstrapInput, bootstrap
+
+    monkeypatch.setenv("AUTH_SIGNING_SECRET", "test-only-signing-secret-that-is-long-enough")
+    monkeypatch.setenv("CAIMEX_BOOTSTRAP_TOKEN", "test-only-bootstrap-token-long-enough")
+    engine = create_engine(f"sqlite:///{tmp_path / 'bootstrap-race.db'}", connect_args={"timeout": 30})
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(engine)
+
+    def attempt(index):
+        body = BootstrapInput(
+            bootstrap_token="test-only-bootstrap-token-long-enough",
+            organization="Concurrent Setup",
+            email=f"admin{index}@example.org",
+            password="concurrent-bootstrap-password",
+        )
+        with sessions() as db:
+            try:
+                return bootstrap(body, db)
+            except HTTPException as exc:
+                return exc.status_code
+
+    try:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(attempt, range(8)))
+        assert sum(isinstance(result, dict) for result in results) == 1
+        assert results.count(409) == 7
     finally:
         engine.dispose()

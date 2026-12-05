@@ -10,6 +10,7 @@ jobs:
     env:
       AUTH_SIGNING_SECRET: local-ci-signing-secret-at-least-32-characters
       CAIMEX_BOOTSTRAP_TOKEN: local-ci-one-time-bootstrap-token-at-least-32
+      CAIMEX_ORG_PROVISIONING_TOKEN: local-ci-org-provisioning-token-at-least-32
       CAIMEX_DATABASE_URL: sqlite:///./caimex-e2e.db
       CAIMEX_SEED_DEMO: '1'
     steps:

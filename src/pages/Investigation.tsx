@@ -866,7 +866,7 @@ function AskAgent() {
     <Panel>
       <PanelHeader
         title="Ask the Cost Insight Agent"
-        subtitle="Optional model-assisted analysis of the synthetic fixture only. Use the investigation above for database-backed findings."
+        subtitle="Optional model-assisted analysis grounded in this organisation’s signed-in cost ledger. Requires a configured model provider."
         right={
           status === null ? null : configured ? (
             <Chip tone="emerald" icon={<Bot size={12} />}>{(status as AiStatus).active!.provider}: {(status as AiStatus).active!.model}</Chip>

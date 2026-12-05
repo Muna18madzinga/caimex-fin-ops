@@ -14,7 +14,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "e2e": "playwright test --config playwright.connected.config.ts",
-    "e2e:legacy": "playwright test",
+    "e2e:legacy": "npm run build:single && playwright test --config playwright.config.ts",
     "screenshots": "node scripts/capture-screenshots.mjs",
     "build:single": "vite build --config vite.single.config.ts"
   },
