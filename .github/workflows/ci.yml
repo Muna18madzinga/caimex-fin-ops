@@ -9,9 +9,35 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  frontend:
-    name: Web app (TypeScript)
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: python -m pip install -r backend/requirements-dev.txt
+      - name: Lint
+        run: ruff check backend
+      - name: Format
+        run: ruff format --check backend
+      - name: Migrate and seed
+        run: |
+          python -m backend.migrate
+          python -m backend.seed
+      - name: Tests
+        run: python -m pytest
+
+  web:
+    name: Web app
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,41 +58,15 @@ jobs:
       - name: Browser tests (single-file build)
         run: npm run e2e:legacy
 
-  backend:
-    name: Connected service (backend/)
+  docker:
+    name: Docker images
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-      - run: python -m pip install -r backend/requirements-dev.txt
-      - name: Migrate
-        run: python -m backend.migrate
-      - name: Seed
-        run: python -m backend.seed
-      - name: Tests
-        run: python -m pytest backend/tests
-      - name: Compile
-        run: python -m compileall -q backend
-      - name: Lint
-        run: python -m ruff check backend
-
-  api:
-    name: Standalone API (app/)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-      - run: python -m pip install --upgrade pip
-      - run: pip install -e '.[dev]'
-      - name: Lint
-        run: ruff check app tests scripts
-      - name: Format check
-        run: ruff format --check app tests scripts
-      - name: Tests
-        run: pytest -q
+      - name: Build all services
+        env:
+          CAIMEX_DB_PASSWORD: ci
+          AUTH_SIGNING_SECRET: ci-signing-secret-at-least-32-characters
+          CAIMEX_BOOTSTRAP_TOKEN: ci-bootstrap-token-at-least-32-characters
+          CAIMEX_ORG_PROVISIONING_TOKEN: ci-provisioning-token-at-least-32-chars
+        run: docker compose build

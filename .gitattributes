@@ -1,0 +1,12 @@
+* text=auto eol=lf
+
+# Binary
+*.png binary
+*.gz  binary
+
+# Keep GitHub's language statistics representative of the source code
+package-lock.json      linguist-generated
+backend/demo.json.gz   linguist-generated
+backend/alembic/**     linguist-generated=false
+artifacts/**           linguist-documentation
+docs/**                linguist-documentation
